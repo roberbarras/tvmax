@@ -32,10 +32,15 @@ class DownloadItem {
   final DateTime createdAt;
 
   DownloadStatus status;
-  double progress; // 0.0 to 1.0 (for now 0 or 1 until we parse output)
   String? filePath;
   DateTime? completedAt;
-  int? sessionId;
+
+  /// Why it failed, for the user. Null unless [status] is failed.
+  String? error;
+
+  /// The saved URLs may have expired: ask for new ones before downloading.
+  bool needsFreshUrl = false;
+
   /// Size of the file on disk, filled in by DownloadsProvider.refresh().
   int? fileSize;
 
@@ -52,10 +57,9 @@ class DownloadItem {
     this.quality = 'Auto',
     DateTime? createdAt,
     this.status = DownloadStatus.queued,
-    this.progress = 0.0,
     this.filePath,
     this.completedAt,
-    this.sessionId,
+    this.error,
   })  : episodeTitle = episodeTitle ?? title,
         createdAt = createdAt ?? DateTime.now();
 

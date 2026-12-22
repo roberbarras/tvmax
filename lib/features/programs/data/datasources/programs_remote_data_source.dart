@@ -1,83 +1,51 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-
-import '../../../../core/utils/constants.dart';
-import '../models/program_model.dart';
+import '../../../../core/entities/content_source.dart';
 import '../../../../core/error/exceptions.dart';
+import '../../../../core/utils/constants.dart';
+import '../../../../core/utils/logger_service.dart';
+import '../../domain/entities/program_category.dart';
+import '../models/program_model.dart';
 
-import 'package:shared_preferences/shared_preferences.dart';
+/// A page of a catalog section. [isLast] is explicit because a page can be
+/// empty with more behind it (RTVE is filtered by section in the app).
+class ProgramsPage {
+  final List<ProgramModel> programs;
+  final bool isLast;
 
-/// The gateway to the external world.
-///
-/// This abstract class defines the contract for fetching program data from the API.
-/// It doesn't care *how* you get it, just that you get it.
-abstract class ProgramsRemoteDataSource {
-  /// Fetches a list of programs based on the provided filters.
-  ///
-  /// [page] - Pagination index (starts at 0).
-  /// [mainChannelId] - Filter by specific channel (e.g., 'antena3').
-  /// [categoryId] - Filter by category (e.g., 'Series', 'Documentaries').
-  Future<List<ProgramModel>> getPrograms({
-    int page = 0,
-    String? mainChannelId,
-    String? categoryId,
-  });
+  const ProgramsPage(this.programs, {required this.isLast});
 }
 
-/// Implementation of the remote data source using strictly HTTP.
-///
-/// We're using [http.Client] to make requests to the 'client/v1/row/search' endpoint.
-/// This is where the magic happens—turning JSON into Dart objects.
-class ProgramsRemoteDataSourceImpl implements ProgramsRemoteDataSource {
-  final http.Client client;
-  final SharedPreferences sharedPreferences;
+/// Catalog of a provider.
+abstract class ProgramsRemoteDataSource {
+  /// [page] starts at 0. [refresh] skips anything kept in memory.
+  Future<ProgramsPage> getPrograms({required ProgramCategory category, int page = 0, bool refresh = false});
+}
 
-  ProgramsRemoteDataSourceImpl({
-    required this.client,
-    required this.sharedPreferences,
-  });
+/// Atresplayer's catalog, most watched first. Browsing needs no account.
+class AtresplayerProgramsRemoteDataSource implements ProgramsRemoteDataSource {
+  final http.Client client;
+
+  AtresplayerProgramsRemoteDataSource({required this.client});
+
+  static const pageSize = 100;
 
   @override
-  Future<List<ProgramModel>> getPrograms({
-    int page = 0,
-    String? mainChannelId,
-    String? categoryId,
-  }) async {
-    // We decided to paginate, but honestly, we might just fetch the first 100 items for now.
-    // The API seems to support 'size' and 'page' params, so let's use them.
-    
-    // Default to 'Programas' if no specific filter is given.
-    final channel = mainChannelId ?? AppConstants.mainChannelId;
-    final category = categoryId ?? AppConstants.categoryId;
-
-    // Constructing the massive query URL.
-    // EntityType 'ATPFormat' seems to correspond to "Shows" or "Series".
+  Future<ProgramsPage> getPrograms({required ProgramCategory category, int page = 0, bool refresh = false}) async {
+    final categoryId = category.idFor(ContentSource.atresplayer);
     final uri = Uri.parse(
-      '${AppConstants.apiBaseUrl}/client/v1/row/search?entityType=ATPFormat&sectionCategory=true&mainChannelId=$channel&categoryId=$category&size=100&sortType=THE_MOST&page=$page'
+      '${AppConstants.apiBaseUrl}/client/v1/row/search?entityType=ATPFormat&sectionCategory=true'
+      '&mainChannelId=${AppConstants.mainChannelId}&categoryId=$categoryId&size=$pageSize&sortType=THE_MOST&page=$page',
     );
+    final response = await client.get(uri).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) throw ServerException(statusCode: response.statusCode);
 
-    // Cookie not needed for browsing programs/news
-    // final cookie = sharedPreferences.getString('auth_cookie');
-    // final headers = AppConstants.getHeaders(cookie);
-
-    print('[ProgramsRemoteDataSource] Fetching: $uri');
-    // print('[ProgramsRemoteDataSource] Headers len: ${headers.length}, Cookie present: ${headers.containsKey("Cookie")}');
-
-    final response = await client.get(
-      uri,
-      // headers: headers,
-    );
-
-    print('[ProgramsRemoteDataSource] Response Status: ${response.statusCode}');
-
-    if (response.statusCode == 200) {
-      final jsonResponse = json.decode(response.body);
-      final List<dynamic> rows = jsonResponse['itemRows'] ?? [];
-      
-      return rows.map((e) => ProgramModel.fromJson(e, categoryId: category)).toList();
-    } else {
-      print('[ProgramsRemoteDataSource] Error: ${response.statusCode} - ${response.body}');
-      throw ServerException();
-    }
+    final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    final programs = [
+      for (final row in (json['itemRows'] as List? ?? const []).whereType<Map<String, dynamic>>())
+        ProgramModel.fromJson(row, categoryId: categoryId),
+    ];
+    LoggerService().debug('[Atresplayer] ${category.name}, página $page: ${programs.length} programas');
+    return ProgramsPage(programs, isLast: json['pageInfo']?['last'] as bool? ?? programs.isEmpty);
   }
 }

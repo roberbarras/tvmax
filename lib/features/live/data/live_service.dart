@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../../core/entities/content_source.dart';
@@ -53,9 +54,9 @@ class LiveService {
       final response = await client
           .get(Uri.parse('${AppConstants.apiBaseUrl}/client/v1/ipLocation'), headers: AppConstants.liveHeaders)
           .timeout(const Duration(seconds: 8));
-      print('[LiveService] ipLocation: ${response.statusCode} ${response.body}');
+      LoggerService().log('[Live] ipLocation: ${response.statusCode} ${response.body}');
     } catch (e) {
-      print('[LiveService] ipLocation failed: $e');
+      LoggerService().warning('[Live] ipLocation falló: $e');
     }
   }
 
@@ -69,7 +70,7 @@ class LiveService {
   }
 
   Future<LiveStream> _getAtresplayerStream(LiveChannel channel) async {
-    await _logIpLocation();
+    unawaited(_logIpLocation()); // only for the log: don't delay the channel
     final uri = Uri.parse('${AppConstants.apiBaseUrl}/player/v1/live/${channel.id}');
     final response = await client.get(uri, headers: AppConstants.liveHeaders).timeout(const Duration(seconds: 15));
 
@@ -83,7 +84,7 @@ class LiveService {
       for (final source in sources) {
         final src = source['src'] as String?;
         if (source['type'] == type && src != null && src.isNotEmpty) {
-          print('[LiveService] ${channel.name} ($type): ${Uri.parse(src).host} -> ${json['titulo']}');
+          LoggerService().log('[Live] ${channel.name} ($type): ${Uri.parse(src).host} -> ${json['titulo']}');
           return LiveStream(url: src, programTitle: json['titulo'] as String?);
         }
       }
@@ -104,7 +105,7 @@ class LiveService {
 
     final (_, media) = await _getPlaylist(variants.first);
     if (HlsUtils.isEncrypted(media)) throw DrmProtectedException();
-    LoggerService().debug('[LiveService] ${channel.name}: ${variants.first.host}');
+    LoggerService().debug('[Live] ${channel.name}: ${variants.first.host}');
     return LiveStream(url: variants.first.toString());
   }
 

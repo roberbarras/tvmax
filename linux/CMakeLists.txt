@@ -71,6 +71,12 @@ add_executable(${BINARY_NAME}
 apply_standard_settings(${BINARY_NAME})
 
 # Add dependency libraries. Add any application-specific dependencies here.
+# libflutter_linux_gtk.so exports its own _Unwind_* functions, which would hide
+# the ones of the system from every other library. Then any C++ exception or Lua
+# error inside libmpv (LuaJIT), OpenAL... closes the app instead of being caught.
+# The first library in the list wins, so libgcc_s goes before Flutter.
+target_link_options(${BINARY_NAME} BEFORE PRIVATE
+  "LINKER:--push-state,--no-as-needed" "-lgcc_s" "LINKER:--pop-state")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
@@ -123,11 +129,11 @@ endforeach(bundled_library)
 
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")
-if(EXISTS "${NATIVE_ASSETS_DIR}")
-  install(DIRECTORY "${NATIVE_ASSETS_DIR}"
-     DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-     COMPONENT Runtime)
-endif()
+# Not behind an if(EXISTS): on a clean build the folder is created after this
+# file is read, and the bundle ended up without libsqlite3.so.
+install(DIRECTORY "${NATIVE_ASSETS_DIR}"
+   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+   COMPONENT Runtime)
 
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.

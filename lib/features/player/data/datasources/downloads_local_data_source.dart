@@ -1,4 +1,4 @@
-import 'package:sqflite_common/sqlite_api.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../../../../core/entities/content_source.dart';
 import '../../domain/entities/download_item.dart';
 
@@ -40,6 +40,7 @@ class DownloadsLocalDataSource {
         'filePath': item.filePath,
         'createdAt': item.createdAt.millisecondsSinceEpoch,
         'completedAt': item.completedAt?.millisecondsSinceEpoch,
+        'error': item.error,
       };
 
   static DownloadItem _fromRow(Map<String, Object?> row) {
@@ -63,6 +64,7 @@ class DownloadsLocalDataSource {
       status: status,
       filePath: row['filePath'] as String?,
       completedAt: completedAt == null ? null : DateTime.fromMillisecondsSinceEpoch(completedAt),
+      error: row['error'] as String?,
     );
   }
 }

@@ -28,16 +28,13 @@ void main() {
       expect(reloaded.order, nav.order);
     });
 
-    test('RTVE tab: after Documentales by default, appended to orders saved before it existed', () async {
-      SharedPreferences.setMockInitialValues({});
-      final fresh = NavigationProvider(sharedPreferences: await SharedPreferences.getInstance());
-      expect(fresh.order.indexOf(AppTab.rtve), fresh.order.indexOf(AppTab.documentaries) + 1);
-
-      final savedBeforeRtve = AppTab.values.where((t) => t != AppTab.rtve).map((t) => t.name).toList();
-      SharedPreferences.setMockInitialValues({'tab_order': savedBeforeRtve});
-      final upgraded = NavigationProvider(sharedPreferences: await SharedPreferences.getInstance());
-      expect(upgraded.order.last, AppTab.rtve);
-      expect(upgraded.order.toSet(), AppTab.values.toSet());
+    test('orders saved with the old RTVE tab still work without it', () async {
+      SharedPreferences.setMockInitialValues({
+        'tab_order': ['rtve', 'live', 'programs'],
+      });
+      final nav = NavigationProvider(sharedPreferences: await SharedPreferences.getInstance());
+      expect(nav.order.take(2), [AppTab.live, AppTab.programs]);
+      expect(nav.order.toSet(), AppTab.values.toSet());
     });
 
     test('unknown or missing saved tabs are tolerated', () async {

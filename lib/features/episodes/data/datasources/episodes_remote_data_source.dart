@@ -1,108 +1,79 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/utils/constants.dart';
+import '../../../../core/utils/logger_service.dart';
 import '../models/episode_model.dart';
 
-import 'package:shared_preferences/shared_preferences.dart';
-
-/// Interface for fetching Episode data from the API.
-///
-/// This involves two steps:
-/// 1. Listing the episodes (metadata).
-/// 2. Unlocking the stream (getting the actual .m3u8/.mpd URL).
+/// Episodes of a provider.
 abstract class EpisodesRemoteDataSource {
-  /// Fetches the list of episodes for a given Show/Series [formatId].
+  /// Episodes of the program [formatId], newest first. [page] starts at 0; a
+  /// page past the last one is empty.
   Future<List<EpisodeModel>> getEpisodes(String formatId, {int page = 0});
 
-  /// Tries to get the playback URL.
-  /// This is where we might hit a paywall (403), so tread carefully.
+  /// URL to play an episode. Throws [PremiumContentException] or
+  /// [DrmProtectedException] when it can't be watched.
   Future<String> getStreamingUrl(String contentId);
 }
 
-/// Actual implementation of the Episode fetcher.
-///
-/// Uses [http.Client] to navigate the labyrinth of API endpoints.
-class EpisodesRemoteDataSourceImpl implements EpisodesRemoteDataSource {
+class AtresplayerEpisodesRemoteDataSource implements EpisodesRemoteDataSource {
   final http.Client client;
   final SharedPreferences sharedPreferences;
 
-  EpisodesRemoteDataSourceImpl({
-    required this.client,
-    required this.sharedPreferences,
-  });
+  AtresplayerEpisodesRemoteDataSource({required this.client, required this.sharedPreferences});
+
+  static const _timeout = Duration(seconds: 20);
+
+  /// Best first. HLS is what the quality picker and the downloads understand.
+  static const _preferredTypes = [
+    'application/vnd.apple.mpegurl',
+    'application/hls+legacy',
+    'application/dash+xml',
+  ];
 
   @override
   Future<List<EpisodeModel>> getEpisodes(String formatId, {int page = 0}) async {
+    // Browsing needs no account, so the cookie is not sent.
     final uri = Uri.parse(
-      '${AppConstants.apiBaseUrl}/client/v1/row/search?entityType=ATPEpisode&formatId=$formatId&size=100&page=$page'
+      '${AppConstants.apiBaseUrl}/client/v1/row/search?entityType=ATPEpisode&formatId=$formatId&size=100&page=$page',
     );
-
-    // Cookie not needed for browsing episodes list
-    // final cookie = sharedPreferences.getString('auth_cookie');
-    // final headers = AppConstants.getHeaders(cookie);
-
-    print('[EpisodesRemoteDataSource] getEpisodes Fetching: $uri');
-    final response = await client.get(
-      uri,
-      // headers: headers,
-    );
-    print('[EpisodesRemoteDataSource] getEpisodes Status: ${response.statusCode}');
-
-    if (response.statusCode == 200) {
-      final jsonResponse = json.decode(response.body);
-      final List<dynamic> rows = jsonResponse['itemRows'] ?? [];
-      
-      return rows.map((e) => EpisodeModel.fromJson(e)).toList();
-    } else if (response.statusCode == 403 || response.statusCode == 404) {
-      throw PremiumContentException(statusCode: response.statusCode);
-    } else {
-      throw ServerException(statusCode: response.statusCode);
-    }
+    final json = _decode(await client.get(uri).timeout(_timeout));
+    return [
+      for (final row in (json['itemRows'] as List? ?? const []).whereType<Map<String, dynamic>>())
+        EpisodeModel.fromJson(row),
+    ];
   }
 
   @override
   Future<String> getStreamingUrl(String contentId) async {
-    final uri = Uri.parse(
-      '${AppConstants.apiBaseUrl}/player/v1/episode/$contentId'
-    );
+    final uri = Uri.parse('${AppConstants.apiBaseUrl}/player/v1/episode/$contentId');
+    final headers = AppConstants.getHeaders(sharedPreferences.getString('auth_cookie'));
+    final json = _decode(await client.get(uri, headers: headers).timeout(_timeout));
+    final url = pickSource(json['sources'] as List? ?? const []);
+    if (url == null) throw ServerException(statusCode: 404);
+    return url;
+  }
 
-    final cookie = sharedPreferences.getString('auth_cookie');
-    final headers = AppConstants.getHeaders(cookie);
-
-    print('[EpisodesRemoteDataSource] getStreamingUrl Fetching: $uri');
-    final response = await client.get(
-      uri,
-      headers: headers,
-    );
-    print('[EpisodesRemoteDataSource] getStreamingUrl Status: ${response.statusCode}');
-
-    if (response.statusCode == 200) {
-      final jsonResponse = json.decode(response.body);
-      // Logic from script: .sources or similar.
-      // We need to parse sources.
-      // sources is usually a list. We look for type "application/dash+xml" or "application/x-mpegURL"
-      
-      final sources = jsonResponse['sources'] as List<dynamic>?;
-      if (sources != null && sources.isNotEmpty) {
-        // Try to find src. Script takes sources[1].src.
-        // We'll try to find the best one.
-        for (var source in sources) {
-            // Check type if needed, or just return first valid src
-            if (source['src'] != null) {
-                return source['src'];
-            }
-        }
-        if (sources.length > 1 && sources[1]['src'] != null) {
-             return sources[1]['src'];
-        }
-        return sources[0]['src'] ?? '';
+  /// The preferred one of the player API's sources, or null if there is none.
+  static String? pickSource(List<dynamic> sources) {
+    final usable = [
+      for (final source in sources.whereType<Map>())
+        if (source['src'] case final String src when src.isNotEmpty) (type: source['type'], src: src),
+    ];
+    for (final type in _preferredTypes) {
+      for (final source in usable) {
+        if (source.type == type) return source.src;
       }
-      throw ServerException(statusCode: response.statusCode);
-    } else if (response.statusCode == 403 || response.statusCode == 404) {
-      throw PremiumContentException(statusCode: response.statusCode);
-    } else {
-      throw ServerException(statusCode: response.statusCode);
     }
+    return usable.firstOrNull?.src;
+  }
+
+  Map<String, dynamic> _decode(http.Response response) {
+    final status = response.statusCode;
+    if (status == 200) return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    LoggerService().debug('[Atresplayer] $status en ${response.request?.url}');
+    if (status == 403 || status == 404) throw PremiumContentException(statusCode: status);
+    throw ServerException(statusCode: status);
   }
 }

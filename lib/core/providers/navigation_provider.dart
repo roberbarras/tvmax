@@ -9,7 +9,6 @@ enum AppTab {
   news('Noticias', Icons.newspaper_outlined, Icons.newspaper),
   series('Series', Icons.movie_creation_outlined, Icons.movie_creation),
   documentaries('Documentales', Icons.videocam_outlined, Icons.videocam),
-  rtve('RTVE', Icons.tv_outlined, Icons.tv),
   favorites('Favoritos', Icons.favorite_outline, Icons.favorite),
   downloads('Descargas', Icons.download_outlined, Icons.download),
   settings('Ajustes', Icons.settings_outlined, Icons.settings);
@@ -38,7 +37,23 @@ class NavigationProvider extends ChangeNotifier {
   AppTab _current = AppTab.programs;
   AppTab get currentTab => _current;
 
-  final FocusScopeNode bottomBarFocusNode = FocusScopeNode();
+  final FocusScopeNode barFocusNode = FocusScopeNode(debugLabel: 'NavigationBar');
+
+  bool _barAtSide = false;
+
+  /// The bar is at the left (wide windows) instead of at the bottom.
+  bool get barAtSide => _barAtSide;
+
+  /// Called while laying out the main screen, so listeners are told later.
+  set barAtSide(bool value) {
+    if (_barAtSide == value) return;
+    _barAtSide = value;
+    Future.microtask(notifyListeners);
+  }
+
+  void focusBar() {
+    if (barFocusNode.canRequestFocus) barFocusNode.requestFocus();
+  }
 
   void setTab(AppTab tab) {
     if (_current != tab) {

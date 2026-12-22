@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tvflix/core/utils/m3u8_parser.dart';
-import 'package:tvflix/features/player/data/download_paths.dart';
+import 'package:tvflix/features/player/data/download/media_tools.dart';
 
 // Trimmed from a real Atresplayer master playlist: the variants carry only
 // video, the audio comes from separate renditions.
@@ -32,14 +32,30 @@ void main() {
     expect(M3u8QualityParser.parse(legacy, base).single.audioUrl, isNull);
   });
 
-  test('ffmpeg takes the video from the variant and the sound from the audio track', () {
-    final args = ffmpegDownloadArgs('v.m3u8', '/out/x.mp4', audioUrl: 'a.m3u8', headers: {'referer': 'r'});
-    expect(args, [
-      '-headers', 'referer: r\r\n', '-i', 'v.m3u8',
-      '-headers', 'referer: r\r\n', '-i', 'a.m3u8',
-      '-map', '0:v:0', '-map', '1:a:0',
-      '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-y', '/out/x.mp4',
+  test('ffmpeg takes the video from one file and the sound from the other', () {
+    expect(ffmpegMuxArgs('/w/video.part', '/out/x.mp4', audio: '/w/audio.part'), [
+      '-i', '/w/video.part', '-i', '/w/audio.part',
+      '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-y', '/out/x.mp4',
     ]);
-    expect(ffmpegDownloadArgs('v.m3u8', '/out/x.mp4'), ['-i', 'v.m3u8', '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-y', '/out/x.mp4']);
+    // Muxed streams: the sound is in the video file, if there is any.
+    expect(ffmpegMuxArgs('/w/video.part', '/out/x.mp4'),
+        ['-i', '/w/video.part', '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', '-y', '/out/x.mp4']);
+  });
+
+  test('the quality of Ajustes is respected, and "Automática" stays within the limits', () {
+    VideoQuality quality(int height, double mbps) =>
+        VideoQuality(width: height * 16 ~/ 9, height: height, bitrate: (mbps * 1e6).round(), url: '$height');
+    final all = [quality(1080, 6.7), quality(720, 2.3), quality(480, 1.2), quality(360, 0.6)];
+    int? pick({int? height, int? maxHeight, int? maxBitrate}) =>
+        M3u8QualityParser.choose(all, height: height, maxHeight: maxHeight, maxBitrate: maxBitrate)?.height;
+
+    expect(pick(), 1080);
+    expect(pick(height: 480), 480);
+    expect(pick(height: 1080, maxBitrate: 2500000), 1080, reason: 'the user decides');
+    expect(pick(maxBitrate: 2500000), 720);
+    expect(pick(maxHeight: 720), 720);
+    expect(pick(maxBitrate: 100), 360);
+    expect(M3u8QualityParser.choose([all.first], height: 480)?.height, 1080);
+    expect(M3u8QualityParser.choose(const []), isNull);
   });
 }

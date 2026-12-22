@@ -1,180 +1,142 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dart:async';
 
+/// Makes [child] work the same with a finger, a mouse, a keyboard or a remote:
+/// tap / OK runs [onTap], long press / holding OK runs [onLongPress], and the
+/// focused item is highlighted.
 class TvFocusWrapper extends StatefulWidget {
   final Widget child;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
-  final VoidCallback? onLongPressDown;
+
+  /// Menu button of the remote (or M): jumps to the navigation bar.
+  final VoidCallback? onMenu;
   final double scaleFactor;
-  final Color focusColor;
-  final FocusNode? focusNode; // New optional parameter
-  final FocusOnKeyCallback? onKey; // New optional onKey callback for custom handling
+  final double borderRadius;
+  final FocusNode? focusNode;
+  final bool autofocus;
+
+  /// Read aloud by screen readers instead of the content.
+  final String? semanticLabel;
 
   const TvFocusWrapper({
     super.key,
     required this.child,
     required this.onTap,
     this.onLongPress,
-    this.onLongPressDown,
-    this.scaleFactor = 1.05,
-    this.focusColor = Colors.orange,
+    this.onMenu,
+    this.scaleFactor = 1.04,
+    this.borderRadius = 12,
     this.focusNode,
-    this.onKey,
+    this.autofocus = false,
+    this.semanticLabel,
   });
 
   @override
   State<TvFocusWrapper> createState() => _TvFocusWrapperState();
 }
 
-class _TvFocusWrapperState extends State<TvFocusWrapper> with SingleTickerProviderStateMixin {
-  late FocusNode _focusNode;
-  late AnimationController _controller;
-  late Animation<double> _scaleAnimation;
-  bool _isFocused = false;
+class _TvFocusWrapperState extends State<TvFocusWrapper> {
+  static const _longPress = Duration(milliseconds: 500);
 
-  @override
-  void initState() {
-    super.initState();
-    _focusNode = widget.focusNode ?? FocusNode();
-    _focusNode.addListener(_onFocusChange);
-
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 200),
-    );
-
-    _scaleAnimation = Tween<double>(begin: 1.0, end: widget.scaleFactor).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-    );
-  }
-
-  @override
-  void dispose() {
-    _longPressTimer?.cancel();
-    _focusNode.removeListener(_onFocusChange);
-    // Only dispose if we created it
-    if (widget.focusNode == null) {
-       _focusNode.dispose();
-    }
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onFocusChange() {
-    if (!mounted) return;
-    if (!_focusNode.hasFocus) {
-      _longPressTimer?.cancel();
-      _keyDownSeen = false;
-    }
-    setState(() {
-      _isFocused = _focusNode.hasFocus;
-    });
-
-    if (_isFocused) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-  }
-
-
+  bool _focused = false;
+  bool _hovered = false;
   Timer? _longPressTimer;
-  bool _isLongPress = false;
+  bool _longPressed = false;
+
   // True only if this node saw the key-down. Prevents a stray key-up (e.g. the
   // release of an OK press that moved focus here) from triggering onTap.
   bool _keyDownSeen = false;
 
-  void _handleKeyDown(RawKeyEvent event) {
-     if (event.repeat) return;
-     
-     if (_isValidKey(event.logicalKey)) {
-        _keyDownSeen = true;
-        _isLongPress = false;
-        _longPressTimer?.cancel();
-        _longPressTimer = Timer(const Duration(milliseconds: 500), () {
-           _isLongPress = true;
-           widget.onLongPress?.call();
-        });
-     }
+  @override
+  void dispose() {
+    _longPressTimer?.cancel();
+    super.dispose();
   }
 
-  void _handleKeyUp(RawKeyEvent event) {
-      if (_isValidKey(event.logicalKey)) {
-         _longPressTimer?.cancel();
-         
-         final wasDown = _keyDownSeen;
-         _keyDownSeen = false;
-         if (wasDown && !_isLongPress) {
-            widget.onTap();
-         }
-      }
+  void _onFocusChange(bool focused) {
+    if (!focused) {
+      _longPressTimer?.cancel();
+      _keyDownSeen = false;
+    }
+    setState(() => _focused = focused);
   }
-  
-  bool _isValidKey(LogicalKeyboardKey key) {
-    // Only intercept Select/Enter/Space for Tap/LongPress logic
-    // We do NOT intercept Arrow keys, allowing native navigation to work 100%
-    return key == LogicalKeyboardKey.select || 
-           key == LogicalKeyboardKey.enter ||
-           key == LogicalKeyboardKey.numpadEnter ||
-           key == LogicalKeyboardKey.space || 
-           key == LogicalKeyboardKey.gameButtonA;
+
+  static final _okKeys = {
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.gameButtonA,
+  };
+
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (_okKeys.contains(key)) {
+      if (event is KeyDownEvent) {
+        _keyDownSeen = true;
+        _longPressed = false;
+        _longPressTimer?.cancel();
+        if (widget.onLongPress != null) {
+          _longPressTimer = Timer(_longPress, () {
+            _longPressed = true;
+            widget.onLongPress!();
+          });
+        }
+      } else if (event is KeyUpEvent) {
+        _longPressTimer?.cancel();
+        final wasDown = _keyDownSeen;
+        _keyDownSeen = false;
+        if (wasDown && !_longPressed) widget.onTap();
+      }
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent &&
+        widget.onMenu != null &&
+        (key == LogicalKeyboardKey.contextMenu || key == LogicalKeyboardKey.keyM)) {
+      widget.onMenu!();
+      return KeyEventResult.handled;
+    }
+    // Arrows go on to the grid or to the normal focus traversal.
+    return KeyEventResult.ignored;
   }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final color = Theme.of(context).colorScheme.primary;
+    return Semantics(
+      button: true,
+      label: widget.semanticLabel,
+      excludeSemantics: widget.semanticLabel != null,
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
-      child: Focus(
-        focusNode: _focusNode,
-        onKey: (node, event) {
-          // 0. Custom External Logic (e.g. Grid Navigation)
-          if (widget.onKey != null) {
-              final result = widget.onKey!(node, event);
-              if (result == KeyEventResult.handled || result == KeyEventResult.skipRemainingHandlers) {
-                  return result;
-              }
-          }
-
-          if (event is RawKeyDownEvent) {
-             // 1. Global Shortcuts for Navigation (Menu Key -> Jump Bottom)
-             if (event.logicalKey == LogicalKeyboardKey.contextMenu || 
-                 event.logicalKey == LogicalKeyboardKey.keyM) {
-                 widget.onLongPressDown?.call(); // Reuse listener for "Jump Bottom"
-                 return KeyEventResult.handled;
-             }
-
-             // 2. Handle Tap/LongPress keys
-             if (_isValidKey(event.logicalKey)) {
-                 _handleKeyDown(event);
-                 return KeyEventResult.handled;
-             }
-          } else if (event is RawKeyUpEvent) {
-             if (_isValidKey(event.logicalKey)) {
-                _handleKeyUp(event);
-                return KeyEventResult.handled;
-             }
-          }
-          // 3. Allow everything else (Arrows) to pass through naturally
-          return KeyEventResult.ignored;
-        },
-        child: Builder(
-          builder: (context) {
-            return ScaleTransition(
-              scale: _scaleAnimation,
-              child: Container(
-                foregroundDecoration: _isFocused
-                    ? BoxDecoration(
-                        border: Border.all(color: widget.focusColor, width: 3),
-                        borderRadius: BorderRadius.circular(8), 
-                      )
-                    : null,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          child: Focus(
+            focusNode: widget.focusNode,
+            autofocus: widget.autofocus,
+            onFocusChange: _onFocusChange,
+            onKeyEvent: _onKeyEvent,
+            child: AnimatedScale(
+              scale: _focused || _hovered ? widget.scaleFactor : 1,
+              duration: const Duration(milliseconds: 150),
+              curve: Curves.easeOut,
+              child: DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(widget.borderRadius),
+                  border: _focused ? Border.all(color: color, width: 3) : null,
+                ),
                 child: widget.child,
               ),
-            );
-          },
+            ),
+          ),
         ),
       ),
     );

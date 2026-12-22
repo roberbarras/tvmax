@@ -6,7 +6,7 @@ Este manual detalla todas las funcionalidades, configuración y solución de pro
 
 ## 1. Introducción
 
-TVMax es un cliente no oficial de código abierto para la plataforma Atresplayer. Su objetivo es ofrecer una experiencia rápida, sin publicidad y privada, permitiendo descargar contenido para verlo offline en cualquier lugar.
+TVMax es un cliente no oficial de código abierto para Atresplayer y RTVE. Su objetivo es ofrecer una experiencia rápida, sin publicidad y privada, permitiendo descargar contenido para verlo offline en cualquier lugar.
 
 ---
 
@@ -72,9 +72,8 @@ Para acceder a capítulos completos, contenido Premium o evitar restricciones ge
 
 2.  **Configurar en la App:**
     *   Abre TVMax y ve a **Ajustes** (icono de engranaje).
-    *   Pega el valor copiado en el campo **Cookie de Sesión**.
+    *   En **Cuenta de Atresplayer**, abre **Cookie de sesión** y pega el valor copiado.
     *   Pulsa **Guardar**.
-    *   Reinicia la aplicación para aplicar los cambios.
 
 **Nota:** Si tu cuenta es Premium, la aplicación reconocerá el estado y habilitará las funciones exclusivas automáticamente.
 
@@ -83,8 +82,10 @@ Para acceder a capítulos completos, contenido Premium o evitar restricciones ge
 ## 4. Uso de la Aplicación
 
 ### Navegación
-*   **Barra Inferior:** Acceso rápido a Programas, Directo, Noticias, Series, Documentales, RTVE, Favoritos, Descargas y Ajustes.
-*   **RTVE:** Catálogo de programas de televisión de RTVE (La 1, La 2, Clan, Teledeporte...). No necesita cuenta ni cookie. Los episodios que RTVE marca como protegidos (DRM) aparecen con la etiqueta **PROTEGIDO** y no se pueden ver ni descargar.
+*   **Barra de navegación:** Programas, Directo, Noticias, Series, Documentales, Favoritos, Descargas y Ajustes. Está abajo en los móviles y a la izquierda en pantallas anchas. Mantén pulsada una sección para moverla.
+*   **Proveedores:** Los programas de Atresplayer y RTVE aparecen mezclados, con una etiqueta que indica de dónde es cada uno. En **Ajustes > Proveedores** puedes ocultar el que no uses.
+*   **Buscador:** Busca en todas las secciones; primero salen los resultados de la que tienes abierta.
+*   **RTVE:** No necesita cuenta ni cookie. Los episodios que RTVE marca como protegidos (DRM) no se pueden ver ni descargar.
 *   **Directo:** Antena 3, laSexta, 24h y Clan. La 1, La 2 y Teledeporte no están disponibles porque sus directos usan DRM.
 *   **Favoritos:** Utiliza el icono del corazón en la ficha de cualquier contenido para añadirlo a tu lista de seguimiento.
 
@@ -97,11 +98,13 @@ Para acceder a capítulos completos, contenido Premium o evitar restricciones ge
     *   Esta preferencia se puede configurar por defecto en los Ajustes.
 *   **Gestos:** Doble toque en los laterales de la pantalla para avanzar o retroceder 10 segundos.
 
-### Gestor de Descargas "Watchdog"
-El sistema de descargas está diseñado para ser resiliente a fallos de red.
-1.  Selecciona un episodio y pulsa **Descargar**.
-2.  El sistema monitorizará el progreso.
-3.  Si la conexión se interrumpe, el sistema "Watchdog" detectará el bloqueo y reiniciará la descarga automáticamente, intentando reanudar desde el último punto guardado.
+### Descargas
+1.  Selecciona un episodio, pulsa **Descargar** y elige la calidad.
+2.  En **Descargas** verás el progreso y la velocidad. Se descargan dos episodios a la vez y el resto espera en la cola.
+3.  Si la conexión se corta, la app lo vuelve a intentar sola y continúa por donde iba. Si cierras la app a mitad, la descarga queda como interrumpida: tócala para continuar.
+4.  En Android la descarga sigue aunque cambies de aplicación; una notificación muestra el progreso.
+
+La carpeta se elige en **Ajustes > Descargas**. En Android, «Películas» y «Descargas» permiten ver los vídeos desde otras aplicaciones.
 
 ---
 
@@ -122,6 +125,11 @@ La aplicación incluye un "Modo Eco" automático para equipos con recursos limit
 *   **Causa:** La cookie de sesión ha caducado o la cuenta no tiene permisos para ese contenido específico.
 *   **Solución:** Repite el proceso de obtención de la cookie en el navegador y actualízala en los Ajustes de la aplicación.
 
+### Una descarga falla o algo no funciona
+1.  Comprueba que **Ajustes > Diagnóstico > Guardar registros** está activado (lo está de serie) y repite lo que falla.
+2.  Pulsa **Compartir registro** para enviarlo por WhatsApp, Telegram o correo, o **Guardar en un fichero**. En Linux solo se puede guardar o copiar.
+3.  El registro incluye la versión, el sistema, la lista de descargas y lo que ha hecho la app. No incluye la cookie, los enlaces firmados ni tu nombre de usuario en las rutas. Puedes revisarlo antes en **Ver registro**.
+
 ### Lentitud al hacer scroll
 *   En versiones anteriores esto podía deberse a la carga excesiva de imágenes de alta resolución. La versión actual gestiona la caché de memoria de forma más estricta para mitigar este problema en listas largas.
 
@@ -135,4 +143,4 @@ Este software es un proyecto educativo diseñado para demostrar conceptos de arq
 *   El uso de esta herramienta es responsabilidad exclusiva del usuario final.
 
 ---
-Manual actualizado: Enero 2026.
+Manual actualizado: Diciembre 2026.

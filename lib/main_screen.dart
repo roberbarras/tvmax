@@ -1,20 +1,21 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../features/programs/presentation/pages/programs_screen.dart';
-import '../../features/programs/presentation/pages/news_screen.dart';
-import '../../features/programs/presentation/pages/series_screen.dart';
-import '../../features/programs/presentation/pages/documentaries_screen.dart';
-import '../../features/programs/presentation/pages/rtve_screen.dart';
-import '../../features/favorites/presentation/pages/favorites_screen.dart';
-import '../../features/player/presentation/pages/downloads_screen.dart';
-import '../../features/settings/presentation/pages/settings_screen.dart';
-import 'features/live/presentation/pages/live_screen.dart';
-import 'core/presentation/widgets/reorderable_tab_bar.dart';
-import 'core/utils/device_utils.dart';
-
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import '../../core/providers/navigation_provider.dart';
-import '../../features/player/presentation/providers/downloads_provider.dart';
-import '../../features/settings/presentation/providers/settings_provider.dart';
+import 'core/presentation/layout.dart';
+import 'core/presentation/widgets/reorderable_tab_bar.dart';
+import 'core/providers/navigation_provider.dart';
+import 'core/utils/device_utils.dart';
+import 'features/favorites/presentation/pages/favorites_screen.dart';
+import 'features/live/presentation/pages/live_screen.dart';
+import 'features/player/presentation/pages/downloads_screen.dart';
+import 'features/player/presentation/providers/downloads_provider.dart';
+import 'features/programs/domain/entities/program_category.dart';
+import 'features/programs/presentation/pages/catalog_screen.dart';
+import 'features/programs/presentation/providers/catalog_provider.dart';
+import 'features/settings/presentation/pages/settings_screen.dart';
+import 'features/settings/presentation/providers/settings_provider.dart';
+import 'injection_container.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -24,216 +25,170 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  // Removed local _selectedIndex
-
   // Same order as AppTab.values: the bar order is customisable, the screens' is not.
-  final List<Widget> _screens = const [
-    ProgramsScreen(),
-    LiveScreen(),
-    NewsScreen(),
-    SeriesScreen(),
-    DocumentariesScreen(),
-    RtveScreen(),
-    FavoritesScreen(),
-    DownloadsScreen(),
-    SettingsScreen(),
-  ];
+  late final Map<AppTab, Widget> _screens = {
+    for (final tab in AppTab.values)
+      tab: switch (tab) {
+        AppTab.programs => _catalog(ProgramCategory.programs),
+        AppTab.live => const LiveScreen(),
+        AppTab.news => _catalog(ProgramCategory.news),
+        AppTab.series => _catalog(ProgramCategory.series),
+        AppTab.documentaries => _catalog(ProgramCategory.documentaries),
+        AppTab.favorites => const FavoritesScreen(),
+        AppTab.downloads => const DownloadsScreen(),
+        AppTab.settings => const SettingsScreen(),
+      },
+  };
 
-  bool _isTv = false; // Tabs can only be reordered off-TV
+  /// Tabs opened so far. The others are not built, so starting the app only
+  /// loads the section on screen.
+  final Set<AppTab> _opened = {};
+
+  bool _isTv = false; // On TV: fixed bottom bar, and Back goes to it.
+  StreamSubscription<String>? _downloadErrors;
+
+  static Widget _catalog(ProgramCategory category) => ChangeNotifierProvider(
+        create: (_) => sl<CatalogProvider>(param1: category),
+        child: CatalogScreen(category: category),
+      );
 
   @override
   void initState() {
     super.initState();
     DeviceUtils.isAndroidTv().then((tv) {
-      if (mounted && tv != _isTv) setState(() => _isTv = tv);
+      if (!mounted) return;
+      if (tv != _isTv) setState(() => _isTv = tv);
+      // A remote needs something focused from the start.
+      if (tv) WidgetsBinding.instance.addPostFrameCallback((_) => context.read<NavigationProvider>().focusBar());
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final downloadsProvider = context.read<DownloadsProvider>();
-      downloadsProvider.errorStream.listen((message) {
-        if (mounted) {
-          _showErrorNotification(context, message);
-        }
-      });
-
-      // Apply default section
-      final settingsProvider = context.read<SettingsProvider>();
-      context
-          .read<NavigationProvider>()
-          .setTab(settingsProvider.defaultSection);
-
-      // Request initial focus on Bottom Bar
-      // We perform a delayed request to ensure the widget tree is ready and nodes are attached.
-      Future.delayed(const Duration(milliseconds: 100), () {
-        if (mounted) {
-          final nav = context.read<NavigationProvider>();
-          if (nav.bottomBarFocusNode.canRequestFocus) {
-            nav.bottomBarFocusNode.requestFocus();
-          }
-        }
-      });
-    });
-  }
-
-  // ... (error notification method omitted but preserved if not overlapped, wait, I need to match StartLine carefully)
-  // Actually I cannot skip lines inside snippet if I don't provide them.
-  // I will just use StartLine/EndLine for the specific blocks.
-
-  // I will do two edits. One for initState, one for build.
-  // Wait, I can do one `replace_file_content` if I include the whole file or large chunk, but that's wasteful.
-  // I'll do two chunks since the tool allows replacement chunks.
-
-  // Actually, I'll just replace initState first.
-
-  void _showErrorNotification(BuildContext context, String message) {
-    OverlayEntry? overlayEntry;
-
-    overlayEntry = OverlayEntry(
-      builder: (context) => Positioned(
-        top: 50,
-        right: 20,
-        child: Material(
-          color: Colors.transparent,
-          child: Container(
-            width: 300,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.red[900],
-              borderRadius: BorderRadius.circular(8),
-              boxShadow: const [
-                BoxShadow(blurRadius: 10, color: Colors.black45)
-              ],
-              border: Border.all(color: Colors.redAccent, width: 1),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.error_outline, color: Colors.white),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Error de Descarga',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white)),
-                      const SizedBox(height: 4),
-                      Text(message,
-                          style: const TextStyle(
-                              color: Colors.white70, fontSize: 12)),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon:
-                      const Icon(Icons.close, color: Colors.white54, size: 16),
-                  onPressed: () => overlayEntry?.remove(),
-                )
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    Overlay.of(context).insert(overlayEntry);
-
-    Future.delayed(const Duration(seconds: 5), () {
-      if (overlayEntry?.mounted ?? false) {
-        overlayEntry?.remove();
-      }
-    });
-  }
-
-  void _onTabSelected(
-      BuildContext context, NavigationProvider nav, AppTab tab) {
-    nav.setTab(tab);
-    // Files may have been deleted outside the app since the last check.
-    if (tab == AppTab.downloads) context.read<DownloadsProvider>().refresh();
-
-    // Move focus to content (Up direction). Small delay so the UI can rebuild first.
-    Future.microtask(() {
-      if (context.mounted) {
-        FocusScope.of(context).focusInDirection(TraversalDirection.up);
-      }
-    });
+    _downloadErrors = context.read<DownloadsProvider>().errorStream.listen(_showDownloadError);
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Consumer<NavigationProvider>(
-      builder: (context, navProvider, _) {
-        return PopScope(
-          canPop: false,
-          onPopInvoked: (didPop) async {
-            if (didPop) return;
+  void dispose() {
+    _downloadErrors?.cancel();
+    super.dispose();
+  }
 
-            if (navProvider.bottomBarFocusNode.hasFocus) {
-              // Focus is on bottom bar, allow exit
-              final shouldPop = await showDialog<bool>(
-                context: context,
-                builder: (context) => AlertDialog(
-                  title: const Text('¿Salir de TVMax?'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.of(context).pop(false),
-                        child: const Text('Cancelar')),
-                    TextButton(
-                        onPressed: () => Navigator.of(context).pop(true),
-                        child: const Text('Salir')),
-                  ],
-                ),
-              );
-              if (shouldPop ?? false) {
-                if (context.mounted) Navigator.of(context).pop();
-              }
-            } else {
-              // Focus is in content -> Returning to bottom bar
-              navProvider.bottomBarFocusNode.requestFocus();
-            }
-          },
-          child: Scaffold(
-            body: IndexedStack(
-              index: navProvider.currentTab.index,
-              // All tabs stay alive in the stack; hidden ones must not take
-              // part in D-pad traversal or focus can jump into an invisible tab.
-              children: [
-                for (int i = 0; i < _screens.length; i++)
-                  ExcludeFocus(
-                    excluding: i != navProvider.currentTab.index,
-                    child: _screens[i],
-                  ),
-              ],
-            ),
-            bottomNavigationBar: FocusScope(
-              node: navProvider.bottomBarFocusNode,
-              child: _isTv
-                  ? NavigationBar(
-                      selectedIndex:
-                          navProvider.order.indexOf(navProvider.currentTab),
-                      onDestinationSelected: (index) => _onTabSelected(
-                          context, navProvider, navProvider.order[index]),
-                      destinations: [
-                        for (final tab in navProvider.order)
-                          NavigationDestination(
-                            icon: Icon(tab.icon),
-                            selectedIcon: Icon(tab.selectedIcon),
-                            label: tab.label,
-                          ),
-                      ],
-                    )
-                  : ReorderableTabBar(
-                      tabs: navProvider.order,
-                      selected: navProvider.currentTab,
-                      onSelected: (tab) =>
-                          _onTabSelected(context, navProvider, tab),
-                      onReorder: navProvider.moveTab,
-                    ),
-            ),
+  void _showDownloadError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message, maxLines: 3, overflow: TextOverflow.ellipsis),
+      duration: const Duration(seconds: 6),
+      persist: false, // with a button they stay forever by default
+      action: SnackBarAction(label: 'Ver', onPressed: () => showDownloads(context)),
+    ));
+  }
+
+  void _onTabSelected(AppTab tab) {
+    context.read<NavigationProvider>().setTab(tab);
+    // Files may have been deleted outside the app since the last check.
+    if (tab == AppTab.downloads) context.read<DownloadsProvider>().refresh();
+
+    if (_isTv) {
+      // Move the focus up to the content, once it has been rebuilt.
+      Future.microtask(() {
+        if (mounted) FocusScope.of(context).focusInDirection(TraversalDirection.up);
+      });
+    }
+  }
+
+  Future<void> _onBack() async {
+    final navigation = context.read<NavigationProvider>();
+    if (_isTv) {
+      if (!navigation.barFocusNode.hasFocus) return navigation.focusBar();
+      if (!await _confirmExit()) return;
+    } else {
+      final home = context.read<SettingsProvider>().defaultSection;
+      if (navigation.currentTab != home) return navigation.setTab(home);
+    }
+    if (!mounted) return;
+    // Closing the app would stop the downloads.
+    if (context.read<DownloadsProvider>().hasActiveDownloads) return DeviceUtils.moveToBackground();
+    await SystemNavigator.pop();
+  }
+
+  Future<bool> _confirmExit() async {
+    final exit = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Salir de TVMax?'),
+        actions: [
+          TextButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Salir')),
+        ],
+      ),
+    );
+    return exit ?? false;
+  }
+
+  /// At the side when the window is wide, or when it is so low (a phone in
+  /// landscape) that a bar at the bottom would take a fifth of it.
+  bool _wantsSideBar(Size size) =>
+      !_isTv && (size.width >= Breakpoints.expanded || (size.width >= Breakpoints.compact && size.height < 480));
+
+  @override
+  Widget build(BuildContext context) {
+    final navigation = context.watch<NavigationProvider>();
+    final activeDownloads = context.select<DownloadsProvider, int>((d) => d.activeCount);
+    final barAtSide = _wantsSideBar(MediaQuery.sizeOf(context));
+    navigation.barAtSide = barAtSide;
+    _opened.add(navigation.currentTab);
+
+    final content = IndexedStack(
+      index: navigation.currentTab.index,
+      children: [
+        // IndexedStack keeps the hidden tabs alive. They must not take part in
+        // D-pad traversal, or the focus can jump into an invisible tab.
+        for (final MapEntry(key: tab, value: screen) in _screens.entries)
+          ExcludeFocus(
+            excluding: tab != navigation.currentTab,
+            child: _opened.contains(tab) ? screen : const SizedBox.shrink(),
           ),
-        );
+      ],
+    );
+    final bar = FocusScope(
+      node: navigation.barFocusNode,
+      child: _isTv
+          ? NavigationBar(
+              selectedIndex: navigation.order.indexOf(navigation.currentTab),
+              onDestinationSelected: (index) => _onTabSelected(navigation.order[index]),
+              destinations: [
+                for (final tab in navigation.order)
+                  NavigationDestination(icon: Icon(tab.icon), selectedIcon: Icon(tab.selectedIcon), label: tab.label),
+              ],
+            )
+          : ReorderableTabBar(
+              axis: barAtSide ? Axis.vertical : Axis.horizontal,
+              tabs: navigation.order,
+              selected: navigation.currentTab,
+              badges: {AppTab.downloads: activeDownloads},
+              onSelected: _onTabSelected,
+              onReorder: navigation.moveTab,
+            ),
+    );
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onBack();
       },
+      child: Scaffold(
+        body: Row(
+          children: [
+            if (barAtSide) bar,
+            // The key keeps the tabs' state when the bar changes place.
+            Expanded(key: const ValueKey('content'), child: content),
+          ],
+        ),
+        bottomNavigationBar: barAtSide ? null : bar,
+      ),
     );
   }
+}
+
+/// Goes to the Descargas tab from anywhere.
+void showDownloads(BuildContext context) {
+  context.read<NavigationProvider>().setTab(AppTab.downloads);
+  Navigator.popUntil(context, (route) => route.isFirst);
 }

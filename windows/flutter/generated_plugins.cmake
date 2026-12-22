@@ -3,14 +3,17 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
+  ffmpeg_kit_flutter_new
   media_kit_libs_windows_video
-  media_kit_video
   permission_handler_windows
-  sqlite3_flutter_libs
-  volume_controller
+  url_launcher_windows
+  share_plus
+  media_kit_video
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
+  flutter_local_notifications_windows
+  jni
 )
 
 set(PLUGIN_BUNDLED_LIBRARIES)
