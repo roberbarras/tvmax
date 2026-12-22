@@ -61,6 +61,8 @@ Elige la versión adecuada para tu dispositivo:
     *   **Portabilidad**: Los vídeos se descargan en formato .mp4 estándar.
 *   **Reproductor Híbrido**:
     *   Soporte para subtítulos y selección de calidad manual o automática.
+    *   Velocidad de 0,5× a 2×, tanto en streaming como en los vídeos descargados.
+    *   Ventana flotante (picture in picture) en móviles y tabletas Android, configurable en Ajustes.
     *   **Fallback Automático (Linux)**: Cambio automático a renderizado por software en caso de fallo de drivers gráficos.
 *   **Diagnóstico**:
     *   Registro opcional de lo que hace la app, que se puede guardar en un fichero o compartir desde Ajustes. No contiene cookies ni enlaces privados.
@@ -116,6 +118,7 @@ Para acceder a contenido restringido, es necesario configurar la Cookie de Sesi�
 ### 2. Reproducción
 *   **Calidad:** Icono HQ para selección manual (1080p, 720p, etc).
 *   **Subtítulos:** Icono CC para activar/desactivar.
+*   **Velocidad:** Icono del velocímetro, de 0,5× a 2×.
 
 ### 3. Descargas
 *   Utiliza el botón de descarga en la ficha del episodio.

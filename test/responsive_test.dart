@@ -1,5 +1,7 @@
 import 'package:dartz/dartz.dart' hide State;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +14,7 @@ import 'package:tvflix/core/presentation/widgets/reorderable_tab_bar.dart';
 import 'package:tvflix/core/providers/navigation_provider.dart';
 import 'package:tvflix/features/favorites/presentation/providers/favorites_provider.dart';
 import 'package:tvflix/features/player/data/datasources/downloads_local_data_source.dart';
+import 'package:tvflix/features/player/data/picture_in_picture.dart';
 import 'package:tvflix/features/player/domain/entities/download_item.dart';
 import 'package:tvflix/features/player/domain/entities/download_task.dart';
 import 'package:tvflix/features/player/domain/repositories/player_repository.dart';
@@ -22,6 +25,7 @@ import 'package:tvflix/features/programs/domain/entities/program_category.dart';
 import 'package:tvflix/features/programs/domain/repositories/programs_repository.dart';
 import 'package:tvflix/features/programs/domain/usecases/get_programs.dart';
 import 'package:tvflix/features/programs/presentation/providers/catalog_provider.dart';
+import 'package:tvflix/features/settings/presentation/pages/settings_screen.dart';
 import 'package:tvflix/features/settings/data/diagnostics_service.dart';
 import 'package:tvflix/features/settings/presentation/providers/settings_provider.dart';
 import 'package:tvflix/injection_container.dart';
@@ -94,6 +98,9 @@ class FakePlayer implements PlayerRepository {
   Future<void> discardPartialsExcept(Set<String> ids) async {}
 }
 
+/// The one of the tab bar is not it.
+final settingsList = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(ListView));
+
 void main() {
   late NavigationProvider navigation;
   late SettingsProvider settings;
@@ -161,7 +168,7 @@ void main() {
         }
         // Settings is long: whatever is below has to fit as well.
         for (var i = 0; i < 6; i++) {
-          await tester.drag(find.byType(Scrollable).hitTestable().last, const Offset(0, -300), warnIfMissed: false);
+          await tester.drag(settingsList, const Offset(0, -300));
           await tester.pump(const Duration(milliseconds: 300));
           expect(tester.takeException(), isNull);
         }
@@ -199,5 +206,32 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('Atresplayer 0'), findsOneWidget);
     expect(find.textContaining('RTVE 0'), findsNothing);
+  });
+
+  testWidgets('on Android, Ajustes also has the floating window', (tester) async {
+    const channel = MethodChannel('tvmax/pip');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => true);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    PictureInPicture.forgetSupport();
+
+    await openApp(tester, const Size(320, 640), textScale: 1.6);
+    navigation.setTab(AppTab.settings);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final tile = find.textContaining('Ventana flotante');
+    await tester.dragUntilVisible(tile, settingsList, const Offset(0, -100));
+    await tester.pumpAndSettle();
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Desactivada'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Desactivada'));
+    await tester.pumpAndSettle();
+    expect(settings.pipMode, PipMode.off);
+    expect(tester.takeException(), isNull);
+
+    debugDefaultTargetPlatformOverride = null;
+    PictureInPicture.forgetSupport();
   });
 }

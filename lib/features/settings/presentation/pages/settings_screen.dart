@@ -11,6 +11,7 @@ import '../../../../core/providers/navigation_provider.dart';
 import '../../../../core/utils/logger_service.dart';
 import '../../../../injection_container.dart';
 import '../../../player/data/download_paths.dart';
+import '../../../player/data/picture_in_picture.dart';
 import '../../data/diagnostics_service.dart';
 import '../providers/settings_provider.dart';
 import '../widgets/diagnostics_section.dart';
@@ -76,6 +77,18 @@ class SettingsScreen extends StatelessWidget {
                   value: settings.defaultSubtitleLanguage,
                   options: _subtitles,
                   onChanged: settings.setDefaultSubtitleLanguage,
+                ),
+                FutureBuilder(
+                  future: PictureInPicture.isSupported(),
+                  builder: (_, supported) => supported.data != true
+                      ? const SizedBox.shrink()
+                      : _ChoiceTile<PipMode>(
+                          icon: Icons.picture_in_picture_alt_outlined,
+                          title: 'Ventana flotante (picture in picture)',
+                          value: settings.pipMode,
+                          options: {for (final mode in PipMode.values) mode: mode.label},
+                          onChanged: settings.setPipMode,
+                        ),
                 ),
               ],
             ),

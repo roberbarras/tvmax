@@ -8,6 +8,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:provider/provider.dart';
+import '../../data/picture_in_picture.dart';
 import '../widgets/player_overlays.dart';
 import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../../../core/entities/content_source.dart';
@@ -70,6 +71,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   int _endCountdown = _endCountdownSeconds;
   Timer? _endTimer;
 
+  // --- Floating window (picture in picture) ---
+  late final PictureInPicture _pip;
+  final _pipAllowed = ValueNotifier(false);
+
   @override
   void initState() {
     super.initState();
@@ -101,7 +106,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     });
 
     player.stream.buffering.listen((b) => LoggerService().debug('[Player] buffering=$b'));
-    player.stream.playing.listen((p) => LoggerService().debug('[Player] playing=$p'));
+    player.stream.playing.listen((p) {
+      LoggerService().debug('[Player] playing=$p');
+      _updatePip();
+    });
     player.stream.width.listen((w) {
       LoggerService().debug('[Player] video width=$w');
       if ((w ?? 0) > 0) {
@@ -109,7 +117,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         _startWatchdog?.cancel();
         if (_playbackError != null && mounted) setState(() => _playbackError = null);
       }
+      _updatePip();
     });
+    player.stream.height.listen((_) => _updatePip());
     _startWatchdog = Timer(_startTimeout, () {
       if (mounted && !_started) {
         LoggerService().debug('[Player] No video after ${_startTimeout.inSeconds}s');
@@ -128,8 +138,58 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
     _initializeController();
     
+    _pip = PictureInPicture(onAction: _onPipAction);
+    _pip.active.addListener(_onPipChanged);
+    unawaited(_allowPip());
+
     unawaited(_start());
     _detectTv();
+  }
+
+  Future<void> _allowPip() async {
+    if (context.read<SettingsProvider>().pipMode == PipMode.off) return;
+    final supported = await PictureInPicture.isSupported();
+    if (!mounted) return;
+    _pipAllowed.value = supported;
+    _updatePip();
+  }
+
+  void _updatePip() {
+    if (!mounted || !_pipAllowed.value) return;
+    _pip.update(
+      auto: _started && !_isEnding && context.read<SettingsProvider>().pipMode == PipMode.auto,
+      playing: player.state.playing,
+      canSeek: !widget.isLive,
+      width: player.state.width,
+      height: player.state.height,
+    );
+  }
+
+  Future<void> _enterPip() async {
+    if (await _pip.enter() || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Android no permite a TVMax abrir la ventana flotante. '
+          'Puedes permitirlo en los ajustes del sistema, en Aplicaciones > TVMax.'),
+    ));
+  }
+
+  void _onPipChanged() {
+    // The window has room for the video only: close any open dialog.
+    if (_pip.active.value && mounted) {
+      Navigator.of(context, rootNavigator: true).popUntil((route) => route is! PopupRoute);
+    }
+  }
+
+  void _onPipAction(PipAction action) {
+    switch (action) {
+      case PipAction.play:
+        player.play();
+      case PipAction.pause:
+        player.pause();
+      case PipAction.rewind || PipAction.forward:
+        _seekRepeats = 0; // Always 10 s: only holding a key accelerates.
+        _seekBy(action == PipAction.forward);
+    }
   }
 
   /// Qualities of the stream, best first. Empty for a downloaded file.
@@ -265,6 +325,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     _saveCurrentProgress(); // Save on exit
     _videoFocusNode.dispose();
     _qualities.dispose();
+    _pip.dispose();
+    _pipAllowed.dispose();
+    _rate.dispose();
     player.dispose();
     super.dispose();
   }
@@ -383,6 +446,45 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     );
   }
 
+  static const _rates = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+  final _rate = ValueNotifier(1.0);
+
+  /// Not for live channels: there is no video ahead to play faster.
+  void _showSpeedSelection() {
+    if (widget.isLive) return;
+    _showSelectionDialog<double>(
+      title: 'Velocidad',
+      items: _rates,
+      selected: _rate.value,
+      labelOf: (rate, _) => formatRate(rate),
+      onSelect: (rate) {
+        LoggerService().debug('[Player] Velocidad: $rate');
+        player.setRate(rate);
+        _rate.value = rate;
+      },
+    );
+  }
+
+  /// What the Down key of a TV remote offers.
+  List<(String, VoidCallback)> get _tvOptions => [
+        if (_qualities.value.length > 1) ('Calidad', _showQualitySelection),
+        if (!widget.isLive) ('Velocidad', _showSpeedSelection),
+      ];
+
+  void _showTvOptions() {
+    final options = _tvOptions;
+    if (options.length < 2) {
+      options.firstOrNull?.$2();
+      return;
+    }
+    _showSelectionDialog<(String, VoidCallback)>(
+      title: 'Opciones',
+      items: options,
+      labelOf: (option, _) => option.$1,
+      onSelect: (option) => option.$2(),
+    );
+  }
+
   void _showSubtitleSelection() {
     final subtitles = [SubtitleTrack.no(), ...player.state.tracks.subtitle];
     _showSelectionDialog<SubtitleTrack>(
@@ -408,11 +510,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   Future<void> _showSelectionDialog<T>({
     required String title,
     required List<T> items,
-    required T selected,
+    T? selected,
     required String Function(T item, int index) labelOf,
     required void Function(T item) onSelect,
   }) {
-    final selectedIndex = items.indexOf(selected);
+    final selectedIndex = selected == null ? -1 : items.indexOf(selected);
     final focusIndex = selectedIndex >= 0 ? selectedIndex : 0;
 
     return showDialog<void>(
@@ -435,8 +537,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 leading: isSelected ? const Icon(Icons.check, color: Colors.orange, size: 16) : null,
                 title: Text(labelOf(items[index], index)),
                 onTap: () {
+                  Navigator.pop(dialogContext); // First: the choice may open another dialog.
                   onSelect(items[index]);
-                  Navigator.pop(dialogContext);
                 },
               );
             },
@@ -447,7 +549,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   void _restoreVideoFocus() {
-    if (mounted && _isTv == true) _videoFocusNode.requestFocus();
+    if (!mounted || _isTv != true) return;
+    // Not while another dialog has taken its place.
+    if (ModalRoute.of(context)?.isCurrent ?? true) _videoFocusNode.requestFocus();
   }
 
   // ---------------------------------------------------------------------------
@@ -513,13 +617,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown) {
-      // First press reveals the bar; once visible, Up = subtitles, Down = quality.
+      // First press reveals the bar; once visible, Up = subtitles, Down = quality and speed.
       if (!_overlayVisible) {
         _showOverlay();
       } else if (key == LogicalKeyboardKey.arrowUp) {
         _showSubtitleSelection();
       } else {
-        _showQualitySelection();
+        _showTvOptions();
       }
       return KeyEventResult.handled;
     }
@@ -593,12 +697,21 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     _overlayTimer?.cancel();
     SharedPreferences.getInstance().then((p) => p.remove('progress_${widget.episodeId}'));
 
+    // In the floating window there is no list to go back to: close it.
+    if (_pip.active.value) {
+      _isEnding = true;
+      _pip.close();
+      _exitPlayer();
+      return;
+    }
+
     setState(() {
       _isEnding = true;
       _pendingSeek = null;
       _overlayVisible = false;
       _endCountdown = _endCountdownSeconds;
     });
+    _updatePip();
 
     _endTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
@@ -642,6 +755,40 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         ),
       ];
 
+  /// Shows the speed instead of the icon when it is not the normal one.
+  Widget get _speedButton => widget.isLive
+      ? const SizedBox.shrink()
+      : ValueListenableBuilder(
+          valueListenable: _rate,
+          builder: (_, rate, _) => IconButton(
+            icon: rate == 1
+                ? const Icon(Icons.speed, color: Colors.white)
+                : Text(
+                    formatRate(rate),
+                    style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
+                  ),
+            tooltip: 'Velocidad',
+            onPressed: _showSpeedSelection,
+          ),
+        );
+
+  Widget get _pipButton => ValueListenableBuilder(
+        valueListenable: _pipAllowed,
+        builder: (_, allowed, _) => allowed
+            ? IconButton(
+                icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
+                tooltip: 'Ventana flotante',
+                onPressed: _enterPip,
+              )
+            : const SizedBox.shrink(),
+      );
+
+  /// None in the floating window: the system adds its own there.
+  Widget _touchControls(VideoState state) => ValueListenableBuilder(
+        valueListenable: _pip.active,
+        builder: (_, inWindow, _) => inWindow ? const SizedBox.shrink() : AdaptiveVideoControls(state),
+      );
+
   List<Widget> get _trackButtons => [
         ValueListenableBuilder(
           valueListenable: _qualities,
@@ -660,11 +807,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         ),
       ];
 
-  MaterialVideoControlsThemeData get _mobileControls => MaterialVideoControlsThemeData(
+  /// [padding] keeps them off the status and gesture bars. In full screen
+  /// media_kit takes care of it.
+  MaterialVideoControlsThemeData _mobileControls({EdgeInsets? padding}) => MaterialVideoControlsThemeData(
+        padding: padding,
+        seekOnDoubleTap: !widget.isLive,
         seekBarPositionColor: Colors.orange,
         seekBarThumbColor: Colors.orange,
         displaySeekBar: !widget.isLive,
-        topButtonBar: _topBar,
+        // Up here because a phone held upright has no more room below.
+        topButtonBar: [..._topBar, _speedButton, _pipButton],
         bottomButtonBar: [
           const MaterialPlayOrPauseButton(),
           if (!widget.isLive) const MaterialPositionIndicator(),
@@ -684,6 +836,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           const MaterialDesktopVolumeButton(),
           if (!widget.isLive) const MaterialDesktopPositionIndicator(),
           const Spacer(),
+          _speedButton,
           ..._trackButtons,
           const MaterialDesktopFullscreenButton(),
         ],
@@ -704,9 +857,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           ? Video(controller: controller, controls: NoVideoControls)
           : isMobile
               ? MaterialVideoControlsTheme(
-                  normal: _mobileControls,
-                  fullscreen: _mobileControls,
-                  child: Video(controller: controller),
+                  normal: _mobileControls(padding: MediaQuery.paddingOf(context)),
+                  fullscreen: _mobileControls(),
+                  child: Video(controller: controller, controls: _touchControls),
                 )
               : MaterialDesktopVideoControlsTheme(
                   normal: _desktopControls,
@@ -734,7 +887,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
               player: player,
               title: widget.title,
               isLive: widget.isLive,
-              hasQualities: _qualities.value.length > 1,
+              options: [for (final (name, _) in _tvOptions) name.toLowerCase()],
               visible: _overlayVisible,
               pendingSeek: _pendingSeek,
             ),

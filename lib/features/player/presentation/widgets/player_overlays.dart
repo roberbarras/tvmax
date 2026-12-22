@@ -8,13 +8,19 @@ String formatPosition(Duration position) {
   return d.inHours > 0 ? '${two(d.inHours)}:$time' : time;
 }
 
+/// "Normal", "1,25×"…
+String formatRate(double rate) =>
+    rate == 1 ? 'Normal' : '${rate.toString().replaceFirst(RegExp(r'\.0$'), '').replaceFirst('.', ',')}×';
+
 /// Title, progress and key hints for Android TV. Only shows things: the keys
 /// are handled by the player screen.
 class TvPlayerOverlay extends StatelessWidget {
   final Player player;
   final String title;
   final bool isLive;
-  final bool hasQualities;
+
+  /// What the Down key offers: "calidad", "velocidad"…
+  final List<String> options;
   final bool visible;
 
   /// Position the user is seeking to, shown before the video gets there.
@@ -25,7 +31,7 @@ class TvPlayerOverlay extends StatelessWidget {
     required this.player,
     required this.title,
     required this.isLive,
-    required this.hasQualities,
+    required this.options,
     required this.visible,
     required this.pendingSeek,
   });
@@ -137,7 +143,7 @@ class TvPlayerOverlay extends StatelessWidget {
                         'OK: pausa / reanudar',
                         if (!isLive) '◀ ▶: -10 s / +10 s (mantén para ir más rápido)',
                         '▲: subtítulos',
-                        if (hasQualities) '▼: calidad',
+                        if (options.isNotEmpty) '▼: ${options.join(' y ')}',
                       ].join('    '),
                       style: const TextStyle(color: Colors.white54, fontSize: 13),
                     ),
