@@ -21,6 +21,8 @@ TVMax es un cliente no oficial de código abierto para Atresplayer y RTVE. Su ob
     1.  Descarga el archivo APK correspondiente.
     2.  Abre el archivo y selecciona "Instalar".
     3.  Si el sistema lo solicita, autoriza la instalación desde "Orígenes Desconocidos" en los ajustes de seguridad.
+*   **Actualizar:** instala el APK nuevo encima; se conservan los ajustes y las descargas.
+    *   **Desde la 1.3 o anterior** Android no lo permite, porque esas versiones no compartían firma. Hay que desinstalar la app una última vez. Se pierden los ajustes, incluida la cookie, y los vídeos guardados «Dentro de la app». Los guardados en Películas o Descargas siguen en el dispositivo.
 
 ### Linux (Todas las Distribuciones)
 *   Formato **AppImage** (Portable).

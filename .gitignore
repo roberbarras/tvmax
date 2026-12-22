@@ -74,6 +74,10 @@ app.*.map.json
 # (Keep default generated files if they are not re-generated on build, but ephemeral IS re-generated)
 # Actually, generated_plugin_registrant IS re-generated.
 
+# Android signing keys
+*.jks
+*.keystore
+
 # Archives
 *.apk
 *.aab

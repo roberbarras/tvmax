@@ -76,6 +76,8 @@ Elige la versión adecuada para tu dispositivo:
 ### Android
 *   **Versión:** Android 7.0 o superior.
 *   **Instalación:** Descarga e instala el archivo APK. Es posible que debas autorizar la instalación desde orígenes desconocidos.
+*   **Actualizar desde la 1.3 o anterior:** hay que desinstalar antes la app, porque esas versiones no compartían firma. Se pierden los ajustes y los vídeos guardados dentro de la app. Las versiones posteriores se instalan encima sin perder nada.
+*   **Firma (mantenimiento):** las versiones publicadas se firman con la clave guardada en los secretos del repositorio. Se crea una sola vez con `bash scripts/create_signing_key.sh`. Hay que conservar una copia de la clave y de su contraseña: sin ellas no se puede publicar una actualización que se instale encima.
 
 ### Windows
 *   **Requisitos:** Windows 10/11 (64 bits).

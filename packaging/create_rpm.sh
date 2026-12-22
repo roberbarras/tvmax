@@ -3,7 +3,7 @@ set -e
 
 # Configuration
 APP_NAME="tvmax"
-VERSION="1.3.0"
+VERSION="1.3.1"
 RELEASE="1"
 ARCH="x86_64"
 BUILD_DIR="../build/linux/x64/release/bundle"
