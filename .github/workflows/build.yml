@@ -34,7 +34,25 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
+      # Without the key the APKs get a throwaway one, and phones refuse to update to them.
+      - name: Prepare Signing Key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "::error::Falta la clave de firma de Android. Ejecuta scripts/create_signing_key.sh"
+              exit 1
+            fi
+            echo "::warning::Sin clave de firma: estos APK no sirven para actualizar la app"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/tvmax-release.jks"
+          echo "TVMAX_KEYSTORE=$RUNNER_TEMP/tvmax-release.jks" >> "$GITHUB_ENV"
+
       - name: Build APKs (Split)
+        env:
+          TVMAX_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: flutter build apk --release --split-per-abi
 
       - name: Upload Artifacts

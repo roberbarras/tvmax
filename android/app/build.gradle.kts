@@ -4,6 +4,11 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Android only updates an app when the new version is signed with the same key.
+// GitHub Actions provides the release key (see build.yml and scripts/create_signing_key.sh);
+// anywhere else the variable is missing and the build uses the debug key of the machine.
+val releaseKeystore: String? = System.getenv("TVMAX_KEYSTORE")?.takeIf { it.isNotEmpty() }
+
 android {
     namespace = "com.example.tvflix"
     // Libraries (androidx.core 1.19, notifications, permissions) require API 37; targetSdk stays on Flutter's default.
@@ -27,11 +32,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("TVMAX_KEYSTORE_PASSWORD")
+                keyAlias = "tvmax"
+                keyPassword = storePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
 }
