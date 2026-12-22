@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:path_provider/path_provider.dart';
+import '../download_paths.dart';
 import 'player_local_data_source.dart';
 import '../../../../core/error/exceptions.dart';
 
@@ -28,7 +28,7 @@ class DesktopPlayerDataSource implements PlayerLocalDataSource {
   }
 
   @override
-  Future<void> downloadVideo(
+  Future<String> downloadVideo(
     String url, 
     String fileName, {
     String? customPath, 
@@ -36,14 +36,7 @@ class DesktopPlayerDataSource implements PlayerLocalDataSource {
     Function(int)? onStart,
   }) async {
       try {
-        String path;
-        
-        if (customPath != null && customPath.isNotEmpty) {
-           path = customPath;
-        } else {
-           final directory = await getDownloadsDirectory();
-           path = directory?.path ?? (Platform.isWindows ? 'C:\\Temp' : '/tmp');
-        }
+        final path = await DownloadPaths.directory(customPath);
 
         final fullPath = '$path/$fileName.mp4';
         
@@ -152,8 +145,15 @@ class DesktopPlayerDataSource implements PlayerLocalDataSource {
            // We should just throw generic error or capture logs in the listener.
            throw Exception('yt-dlp failed with exit code $exitCode');
         }
+
+        // yt-dlp may pick another container (e.g. .mkv) when it merges streams.
+        final written = await DownloadPaths.findFile(path, fileName);
+        if (written == null) {
+           throw Exception('yt-dlp finished but $fullPath was not written');
+        }
+        return written;
       } catch (e) {
-        if (e is Exception && e.toString().contains('yt-dlp failed')) {
+        if (e is Exception && (e.toString().contains('yt-dlp failed') || e.toString().contains('was not written'))) {
            throw e; 
         }
         throw Exception('Desktop Download Error: $e');

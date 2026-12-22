@@ -17,7 +17,8 @@ abstract class PlayerLocalDataSource {
   /// [customPath] optional override for destination directory.
   /// [headers] optional HTTP headers (cookies, user-agent).
   /// [onStart] callback receives the PID/SessionId for cancellation.
-  Future<void> downloadVideo(
+  /// Returns the path of the downloaded file.
+  Future<String> downloadVideo(
     String url, 
     String fileName, {
     String? customPath, 

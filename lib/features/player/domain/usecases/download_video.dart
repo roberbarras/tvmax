@@ -4,13 +4,13 @@ import '../../../../core/error/failures.dart';
 import '../../../../core/usecases/usecase.dart';
 import '../repositories/player_repository.dart';
 
-class DownloadVideo implements UseCase<void, DownloadVideoParams> {
+class DownloadVideo implements UseCase<String, DownloadVideoParams> {
   final PlayerRepository repository;
 
   DownloadVideo(this.repository);
 
   @override
-  Future<Either<Failure, void>> call(DownloadVideoParams params) async {
+  Future<Either<Failure, String>> call(DownloadVideoParams params) async {
     return await repository.downloadVideo(
       params.url, 
       params.fileName,
