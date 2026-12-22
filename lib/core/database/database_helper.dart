@@ -134,6 +134,7 @@ CREATE TABLE downloads (
   id TEXT PRIMARY KEY, 
   title TEXT NOT NULL,
   url TEXT NOT NULL,
+  audioUrl TEXT,
   episodeTitle TEXT NOT NULL,
   programId TEXT,
   programTitle TEXT,

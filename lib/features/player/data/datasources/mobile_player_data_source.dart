@@ -26,6 +26,7 @@ class MobilePlayerDataSource implements PlayerLocalDataSource {
   Future<String> downloadVideo(
     String url, 
     String fileName, {
+    String? audioUrl,
     String? customPath, 
     Map<String, String>? headers, 
     Function(int)? onStart,
@@ -40,25 +41,7 @@ class MobilePlayerDataSource implements PlayerLocalDataSource {
 
         // Use FFmpegKit for HLS/m3u8 downloads
            
-        final List<String> cmdArgs = [];
-           
-        if (headers != null && headers.isNotEmpty) {
-           final headerBuffer = StringBuffer();
-           headers.forEach((key, value) {
-              headerBuffer.write('$key: $value\r\n');
-           });
-           cmdArgs.add('-headers');
-           cmdArgs.add(headerBuffer.toString());
-        }
-           
-        cmdArgs.add('-i');
-        cmdArgs.add(url);
-        cmdArgs.add('-c');
-        cmdArgs.add('copy');
-        cmdArgs.add('-bsf:a');
-        cmdArgs.add('aac_adtstoasc');
-        cmdArgs.add('-y');
-        cmdArgs.add(fullPath);
+        final cmdArgs = ffmpegDownloadArgs(url, fullPath, audioUrl: audioUrl, headers: headers);
            
         print('[MobileStrategy] Starting FFmpegKit download: $fileName');
 

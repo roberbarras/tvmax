@@ -225,11 +225,22 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
     required List<Episode> episodes,
   }) async {
     await ready;
-    var changed = false;
+    // Files that already belong to a download are not up for grabs.
+    final claimed = {for (final d in downloads) if (d.filePath != null) d.filePath!};
+    final matches = <String, List<Episode>>{};
     for (final episode in episodes) {
       if (downloadFor(episode.id) != null) continue;
       final path = DownloadPaths.matchEpisodeFile(_folderFiles, programTitle, episode.title);
-      if (path == null) continue;
+      if (path == null || claimed.contains(path)) continue;
+      matches.putIfAbsent(path, () => []).add(episode);
+    }
+    var changed = false;
+    for (final entry in matches.entries) {
+      // Programs repeat episode titles (a guest who comes back): the name
+      // alone can't tell which episode the file is, so leave it alone.
+      if (entry.value.length != 1) continue;
+      final episode = entry.value.single;
+      final path = entry.key;
       final stat = await File(path).stat();
       final item = DownloadItem(
         id: episode.id,
@@ -265,6 +276,7 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
     String id,
     String title,
     String url, {
+    String? audioUrl,
     String? episodeTitle,
     String? programId,
     String? programTitle,
@@ -284,6 +296,7 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
       id: id,
       title: title,
       url: url,
+      audioUrl: audioUrl,
       episodeTitle: episodeTitle,
       programId: programId,
       programTitle: programTitle,
@@ -294,7 +307,16 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
     );
     downloads.insert(0, item);
     notifyListeners();
-    _startDownload(item);
+    _replaceAndStart(existing, item);
+  }
+
+  Future<void> _replaceAndStart(DownloadItem? previous, DownloadItem item) async {
+    // A failed or interrupted attempt leaves a partial file behind.
+    final leftover = previous?.filePath;
+    if (leftover != null && previous!.status != DownloadStatus.missing) {
+      await DownloadPaths.deleteWithLeftovers(leftover);
+    }
+    await _startDownload(item);
   }
 
   Future<void> retryDownload(String id) async {
@@ -302,31 +324,33 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (item == null || !item.canRetry) return;
     item.status = DownloadStatus.queued;
     notifyListeners();
-    item.url = await _freshUrl(item);
+    await _refreshUrls(item);
     _startDownload(item);
   }
 
-  /// A new stream URL in the same quality: the saved one has a token that
-  /// expires after a few hours. Falls back to the saved URL.
-  Future<String> _freshUrl(DownloadItem item) async {
+  /// New stream URLs in the same quality: the saved ones have a token that
+  /// expires after a few hours. Keeps the saved URLs when that fails.
+  Future<void> _refreshUrls(DownloadItem item) async {
     final resolver = getStreamingUrl;
-    if (resolver == null) return item.url;
+    if (resolver == null) return;
     try {
       final result = await resolver(GetStreamingUrlParams(contentId: item.id, source: item.source));
       final master = result.fold((_) => null, (url) => url);
-      if (master == null) return item.url;
-      if (item.quality == 'Auto') return master;
+      if (master == null) return;
       final qualities = await M3u8QualityParser.getQualities(
         master,
         headers: item.source == ContentSource.rtve ? AppConstants.rtveHeaders : null,
       );
-      for (final q in qualities) {
-        if (q.label == item.quality) return q.url;
+      if (item.quality == 'Auto' || qualities.isEmpty) {
+        item.url = master;
+        item.audioUrl = null;
+        return;
       }
-      return qualities.isNotEmpty ? qualities.first.url : master;
+      final quality = qualities.firstWhere((q) => q.label == item.quality, orElse: () => qualities.first);
+      item.url = quality.url;
+      item.audioUrl = quality.audioUrl;
     } catch (e) {
       print('[Downloads] Could not refresh the URL of ${item.id}: $e');
-      return item.url;
     }
   }
 
@@ -373,6 +397,19 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
     return p.join(dir, '${DownloadPaths.sanitize(item.title)}.mp4');
   }
 
+  /// File name for a download. Programs repeat episode titles (a guest who
+  /// comes back), so a name another episode already uses gets the episode id.
+  /// A retried download keeps the name it started with.
+  Future<String> _fileNameFor(DownloadItem item, String dir) async {
+    final started = item.filePath;
+    if (started != null) return p.basenameWithoutExtension(started);
+    final name = DownloadPaths.sanitize(item.title);
+    final takenByOther = downloads.any((d) =>
+            d.id != item.id && d.filePath != null && p.basenameWithoutExtension(d.filePath!) == name) ||
+        await DownloadPaths.findFile(dir, name) != null;
+    return takenByOther ? '$name ${DownloadPaths.sanitize(item.id)}' : name;
+  }
+
   Future<void> _save(DownloadItem item) async {
     try {
       await store.save(item);
@@ -387,15 +424,18 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
 
     try {
-      // Clean filename
-      final fileName = DownloadPaths.sanitize(item.title);
-      
       // Get path from settings
       final customPath = settingsProvider.downloadPath;
+      final dir = await DownloadPaths.directory(customPath);
+      final fileName = await _fileNameFor(item, dir);
+      // Known from the start, so cancelling or deleting finds the partial file.
+      item.filePath = p.join(dir, '$fileName.mp4');
+      await _save(item);
       
       // Use Case execution
       final result = await downloadVideoUseCase(DownloadVideoParams(
         url: item.url,
+        audioUrl: item.audioUrl,
         fileName: fileName,
         customPath: customPath,
         onStart: (sessionId) {
@@ -410,7 +450,7 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
              print('Download cancelled by user');
              downloads.removeWhere((d) => d.id == item.id);
              await store.delete(item.id);
-             await DownloadPaths.deleteWithLeftovers(await _expectedPath(item));
+             await DownloadPaths.deleteWithLeftovers(item.filePath ?? await _expectedPath(item));
           } else if (failure is DownloadStuckFailure) {
              print('Download stuck. Auto-retrying silently...');
              // Recursive silent retry

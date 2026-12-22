@@ -31,6 +31,7 @@ class DesktopPlayerDataSource implements PlayerLocalDataSource {
   Future<String> downloadVideo(
     String url, 
     String fileName, {
+    String? audioUrl,
     String? customPath, 
     Map<String, String>? headers, 
     Function(int)? onStart,
@@ -43,64 +44,28 @@ class DesktopPlayerDataSource implements PlayerLocalDataSource {
         // Ensure directory exists
         await Directory(path).create(recursive: true);
 
-        // Desktop: Try bundled yt-dlp first, then fallback to global
-        String executable = 'yt-dlp';
-        
-        final exeDir = File(Platform.resolvedExecutable).parent;
-        // Check local bundle bin/
-        // Linux/Windows usually: <exe_dir>/bin/yt-dlp
-        // macOS: <exe_dir>/../../Contents/Resources/bin/yt-dlp (simplified for now)
-        
-        String bundledPath;
-        if (Platform.isWindows) {
-           bundledPath = '${exeDir.path}\\bin\\yt-dlp.exe';
+        final String executable;
+        final List<String> args;
+        if (audioUrl != null) {
+           // yt-dlp can't join a video URL and a separate audio URL; ffmpeg
+           // (bundled with the full build) can.
+           executable = await _findBinary('ffmpeg');
+           args = ffmpegDownloadArgs(url, fullPath, audioUrl: audioUrl, headers: headers);
         } else {
-           bundledPath = '${exeDir.path}/bin/yt-dlp';
-        }
-
-        if (await File(bundledPath).exists()) {
-           executable = bundledPath;
-           print('[DesktopStrategy] Using bundled binary: $executable');
-        } else if (Platform.isWindows) {
-             // Fallback to CWD or Path
-             // Try common debug paths for Windows "flutter run"
-             final debugBin = 'windows\\runner\\resources\\bin\\yt-dlp.exe';
-             
-             if (await File('yt-dlp.exe').exists()) {
-                executable = 'yt-dlp.exe'; 
-                print('[DesktopStrategy] Found yt-dlp.exe in CWD');
-             } else if (await File(debugBin).exists()) {
-                executable = debugBin;
-                print('[DesktopStrategy] Found yt-dlp.exe in project debug bin');
-             } else if (await File('bin/yt-dlp.exe').exists()) {
-                executable = 'bin/yt-dlp.exe';
-                print('[DesktopStrategy] Found yt-dlp.exe in bin/');
-             } else {
-                // Try system PATH by just calling 'yt-dlp'
-                // But we can't easily check if it exists in PATH without running "where"
-                // Let's assume user might have it in PATH
-                print('[DesktopStrategy] yt-dlp.exe not found in local paths. Trying system PATH...');
-                executable = 'yt-dlp.exe';
-             }
-        } else {
-             if (await File('./yt-dlp').exists()) {
-                executable = './yt-dlp';
-             }
-        }
-            
-        List<String> args = ['-o', fullPath, url];
-            
-        if (headers != null && headers.containsKey('Cookie')) {
-           args.add('--add-header');
-           args.add('Cookie:${headers['Cookie']}');
+           executable = await _findBinary('yt-dlp');
+           args = ['-o', fullPath, url];
+           if (headers != null && headers.containsKey('Cookie')) {
+              args.add('--add-header');
+              args.add('Cookie:${headers['Cookie']}');
                
-           if (headers.containsKey('user-agent')) {
-              args.add('--user-agent');
-              args.add(headers['user-agent']!);
+              if (headers.containsKey('user-agent')) {
+                 args.add('--user-agent');
+                 args.add(headers['user-agent']!);
+              }
            }
         }
             
-        print('[DesktopStrategy] Starting yt-dlp process: $args');
+        print('[DesktopStrategy] Starting $executable: $args');
             
         final process = await Process.start(executable, args);
         onStart?.call(process.pid);
@@ -143,20 +108,39 @@ class DesktopPlayerDataSource implements PlayerLocalDataSource {
            // Actually, standard Stream is single-subscription.
            // So line 79 (original) would fail if we attached a listener above.
            // We should just throw generic error or capture logs in the listener.
-           throw Exception('yt-dlp failed with exit code $exitCode');
+           throw Exception('${File(executable).uri.pathSegments.last} failed with exit code $exitCode');
         }
 
         // yt-dlp may pick another container (e.g. .mkv) when it merges streams.
         final written = await DownloadPaths.findFile(path, fileName);
         if (written == null) {
-           throw Exception('yt-dlp finished but $fullPath was not written');
+           throw Exception('Download finished but $fullPath was not written');
         }
         return written;
       } catch (e) {
-        if (e is Exception && (e.toString().contains('yt-dlp failed') || e.toString().contains('was not written'))) {
+        if (e is Exception && (e.toString().contains('failed with exit code') || e.toString().contains('was not written'))) {
            throw e; 
         }
         throw Exception('Desktop Download Error: $e');
       }
+  }
+
+  /// [name] bundled next to the app (bin/), in the working directory, or on the PATH.
+  Future<String> _findBinary(String name) async {
+    final exe = Platform.isWindows ? '$name.exe' : name;
+    final exeDir = File(Platform.resolvedExecutable).parent;
+    // Linux/Windows usually: <exe_dir>/bin/<name>
+    // macOS: <exe_dir>/../../Contents/Resources/bin/<name> (simplified for now)
+    final candidates = Platform.isWindows
+        ? ['${exeDir.path}\\bin\\$exe', exe, 'windows\\runner\\resources\\bin\\$exe', 'bin/$exe']
+        : ['${exeDir.path}/bin/$exe', './$exe'];
+    for (final candidate in candidates) {
+      if (await File(candidate).exists()) {
+        print('[DesktopStrategy] Using $name at $candidate');
+        return candidate;
+      }
+    }
+    print('[DesktopStrategy] $name not found in local paths. Trying system PATH...');
+    return exe;
   }
 }

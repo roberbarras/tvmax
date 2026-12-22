@@ -21,6 +21,8 @@ class DownloadItem {
   /// Download name, also the file name: "Programa - Episodio [calidad]".
   final String title;
   String url;
+  /// Separate audio track (Atresplayer keeps it apart from the video variants).
+  String? audioUrl;
   final String episodeTitle;
   final String? programId;
   final String? programTitle;
@@ -41,6 +43,7 @@ class DownloadItem {
     required this.id,
     required this.title,
     required this.url,
+    this.audioUrl,
     String? episodeTitle,
     this.programId,
     this.programTitle,

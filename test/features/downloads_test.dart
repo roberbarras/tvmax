@@ -17,9 +17,12 @@ import 'package:tvflix/features/settings/presentation/providers/settings_provide
 
 /// Writes a small file where the real data sources would put the video.
 class FakePlayerRepository implements PlayerRepository {
+  final audioUrls = <String?>[];
+
   @override
   Future<Either<Failure, String>> downloadVideo(String url, String fileName,
-      {String? customPath, Function(int)? onStart}) async {
+      {String? audioUrl, String? customPath, Function(int)? onStart}) async {
+    audioUrls.add(audioUrl);
     final file = File(p.join(customPath!, '$fileName.mp4'));
     await file.writeAsString('video from $url');
     return Right(file.path);
@@ -37,6 +40,7 @@ void main() {
   late Database db;
   late DownloadsLocalDataSource store;
   late SettingsProvider settings;
+  late FakePlayerRepository repository;
 
   setUp(() async {
     folder = await Directory.systemTemp.createTemp('tvmax_downloads_');
@@ -46,6 +50,7 @@ void main() {
     SharedPreferences.setMockInitialValues({'download_path': folder.path});
     settings = SettingsProvider(sharedPreferences: await SharedPreferences.getInstance());
     await settings.loadSettings();
+    repository = FakePlayerRepository();
   });
 
   tearDown(() async {
@@ -56,7 +61,7 @@ void main() {
   /// A provider as on app start: it loads the saved list and checks the disk.
   Future<DownloadsProvider> openApp() async {
     final provider = DownloadsProvider(
-      downloadVideoUseCase: DownloadVideo(FakePlayerRepository()),
+      downloadVideoUseCase: DownloadVideo(repository),
       settingsProvider: settings,
       store: store,
       enableNotifications: false,
@@ -67,8 +72,8 @@ void main() {
 
   Future<void> downloadEpisode(DownloadsProvider provider, String id) async {
     provider.addDownload(id, 'El Hormiguero - Programa $id [1280x720]', 'https://example.com/$id.m3u8',
-        episodeTitle: 'Programa $id', programId: 'fmt1', programTitle: 'El Hormiguero', quality: '1280x720');
-    for (var i = 0; i < 100 && provider.downloadFor(id)!.status != DownloadStatus.completed; i++) {
+        audioUrl: 'https://example.com/$id-audio-es.m3u8', episodeTitle: 'Programa $id', programId: 'fmt1', programTitle: 'El Hormiguero', quality: '1280x720');
+    for (var i = 0; i < 1000 && provider.downloadFor(id)!.status != DownloadStatus.completed; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
   }
@@ -85,6 +90,8 @@ void main() {
     expect(item.programTitle, 'El Hormiguero');
     expect(item.quality, '1280x720');
     expect(item.fileSize, greaterThan(0));
+    expect(item.audioUrl, 'https://example.com/ep1-audio-es.m3u8'); // kept for retries
+    expect(repository.audioUrls, ['https://example.com/ep1-audio-es.m3u8']);
     expect(second.isDownloaded('ep1'), isTrue);
     expect(second.localFileFor('ep1'), p.join(folder.path, 'El Hormiguero - Programa ep1 1280x720.mp4'));
     expect(second.programHasDownloads('fmt1', 'El Hormiguero'), isTrue);
@@ -151,6 +158,47 @@ void main() {
     // Only a partial file for episode 10, and "Episodio 1" must not match it.
     expect(provider.downloadFor('v10'), isNull);
     expect((await store.getAll()).map((d) => d.id), ['v1']);
+    provider.dispose();
+  });
+
+  test('episodes with the same title are downloaded to different files', () async {
+    final provider = await openApp();
+    for (final id in ['a1', 'b2']) {
+      provider.addDownload(id, 'El Hormiguero - Luis Fonsi [640x360]', 'https://example.com/$id.m3u8',
+          episodeTitle: 'Luis Fonsi', programId: 'fmt1', programTitle: 'El Hormiguero', quality: '640x360');
+      for (var i = 0; i < 1000 && provider.downloadFor(id)!.status != DownloadStatus.completed; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+    expect(p.basename(provider.localFileFor('a1')!), 'El Hormiguero - Luis Fonsi 640x360.mp4');
+    expect(p.basename(provider.localFileFor('b2')!), 'El Hormiguero - Luis Fonsi 640x360 b2.mp4');
+    provider.dispose();
+  });
+
+  test('an old file is not guessed when several episodes share its title', () async {
+    await File(p.join(folder.path, 'El Hormiguero - Luis Fonsi 640x360.mp4')).writeAsString('x');
+
+    final provider = await openApp();
+    await provider.adoptExistingFiles(programId: 'fmt1', programTitle: 'El Hormiguero', episodes: const [
+      Episode(id: 'visit1', title: 'Luis Fonsi', description: ''),
+      Episode(id: 'visit2', title: 'Luis Fonsi', description: ''),
+    ]);
+    expect(provider.downloads, isEmpty);
+    provider.dispose();
+  });
+
+  test('a file that belongs to a download is not given to another episode', () async {
+    final provider = await openApp();
+    provider.addDownload('visit1', 'El Hormiguero - Luis Fonsi [640x360]', 'u',
+        episodeTitle: 'Luis Fonsi', programId: 'fmt1', programTitle: 'El Hormiguero', quality: '640x360');
+    for (var i = 0; i < 1000 && !provider.isDownloaded('visit1'); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    await provider.adoptExistingFiles(programId: 'fmt1', programTitle: 'El Hormiguero', episodes: const [
+      Episode(id: 'visit1', title: 'Luis Fonsi', description: ''),
+      Episode(id: 'visit2', title: 'Luis Fonsi', description: ''),
+    ]);
+    expect(provider.downloads.map((d) => d.id), ['visit1']);
     provider.dispose();
   });
 }

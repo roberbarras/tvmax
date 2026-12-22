@@ -412,7 +412,7 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                   trailing: const Icon(Icons.download, color: Colors.orange),
                   onTap: () {
                      Navigator.pop(context);
-                     _triggerDownload(context, episode, q.url, q.label, downloadsProvider);
+                     _triggerDownload(context, episode, q.url, q.label, downloadsProvider, audioUrl: q.audioUrl);
                   },
                 );
               },
@@ -428,12 +428,13 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
       );
   }
 
-  void _triggerDownload(BuildContext context, Episode episode, String url, String qualityLabel, DownloadsProvider provider) {
+  void _triggerDownload(BuildContext context, Episode episode, String url, String qualityLabel, DownloadsProvider provider, {String? audioUrl}) {
        final fileName = '${widget.program.title} - ${episode.title} [$qualityLabel]';
        provider.addDownload(
          episode.id,
          fileName,
          url,
+         audioUrl: audioUrl,
          episodeTitle: episode.title,
          programId: widget.program.id,
          programTitle: widget.program.title,

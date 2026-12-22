@@ -23,6 +23,7 @@ class PlayerRepositoryImpl implements PlayerRepository {
   Future<Either<Failure, String>> downloadVideo(
     String url, 
     String fileName, {
+    String? audioUrl,
     String? customPath, 
     Function(int)? onStart,
   }) async {
@@ -30,6 +31,7 @@ class PlayerRepositoryImpl implements PlayerRepository {
       final filePath = await localDataSource.downloadVideo(
         url, 
         fileName, 
+        audioUrl: audioUrl,
         customPath: customPath,
         onStart: onStart,
       );

@@ -11,6 +11,7 @@ abstract class PlayerRepository {
   Future<Either<Failure, String>> downloadVideo(
     String url, 
     String fileName, {
+    String? audioUrl,
     String? customPath, 
     Function(int)? onStart,
   });

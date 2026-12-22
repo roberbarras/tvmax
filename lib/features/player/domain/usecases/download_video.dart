@@ -14,6 +14,7 @@ class DownloadVideo implements UseCase<String, DownloadVideoParams> {
     return await repository.downloadVideo(
       params.url, 
       params.fileName,
+      audioUrl: params.audioUrl,
       customPath: params.customPath,
       onStart: params.onStart,
     );
@@ -22,17 +23,19 @@ class DownloadVideo implements UseCase<String, DownloadVideoParams> {
 
 class DownloadVideoParams extends Equatable {
   final String url;
+  final String? audioUrl;
   final String fileName;
   final String? customPath;
   final Function(int)? onStart;
 
   const DownloadVideoParams({
     required this.url, 
+    this.audioUrl,
     required this.fileName,
     this.customPath,
     this.onStart,
   });
 
   @override
-  List<Object> get props => [url, fileName, if (customPath != null) customPath!];
+  List<Object> get props => [url, fileName, if (audioUrl != null) audioUrl!, if (customPath != null) customPath!];
 }

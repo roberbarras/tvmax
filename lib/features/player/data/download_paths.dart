@@ -85,3 +85,27 @@ class DownloadPaths {
     }
   }
 }
+
+/// FFmpeg arguments to save an HLS stream to [outputPath] without re-encoding.
+/// With [audioUrl] the video comes from [url] and the sound from [audioUrl].
+List<String> ffmpegDownloadArgs(String url, String outputPath, {String? audioUrl, Map<String, String>? headers}) {
+  final args = <String>[];
+  void input(String source) {
+    if (headers != null && headers.isNotEmpty) {
+      final headerBuffer = StringBuffer();
+      headers.forEach((key, value) {
+        headerBuffer.write('$key: $value\r\n');
+      });
+      args.addAll(['-headers', headerBuffer.toString()]);
+    }
+    args.addAll(['-i', source]);
+  }
+
+  input(url);
+  if (audioUrl != null) {
+    input(audioUrl);
+    args.addAll(['-map', '0:v:0', '-map', '1:a:0']);
+  }
+  args.addAll(['-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-y', outputPath]);
+  return args;
+}
