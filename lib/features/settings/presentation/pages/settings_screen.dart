@@ -1,330 +1,305 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import '../../../../core/providers/navigation_provider.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import '../../../../core/entities/content_source.dart';
+import '../../../../core/error/exceptions.dart';
+import '../../../../core/presentation/layout.dart';
+import '../../../../core/presentation/widgets/adaptive_sheet.dart';
+import '../../../../core/providers/navigation_provider.dart';
+import '../../../../core/utils/logger_service.dart';
+import '../../../../injection_container.dart';
+import '../../../player/data/download_paths.dart';
+import '../../data/diagnostics_service.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/diagnostics_section.dart';
+import '../widgets/settings_section.dart';
 
-class SettingsScreen extends StatefulWidget {
+/// Every change is saved at once; there is no "Guardar" button.
+class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
-}
-
-class _SettingsScreenState extends State<SettingsScreen> {
-  final TextEditingController _pathController = TextEditingController();
-  final TextEditingController _cookieController = TextEditingController();
-  final FocusNode _pathFocusNode = FocusNode();
-  final FocusNode _cookieFocusNode = FocusNode();
-
-  @override
-  void initState() {
-    super.initState();
-    final provider = context.read<SettingsProvider>();
-    if (!provider.isLoading) {
-      _pathController.text = provider.downloadPath;
-      _cookieController.text = provider.cookie;
-    }
-  }
-
-  bool _isDataLoaded = false;
-
-  @override
-  void dispose() {
-    _pathController.dispose();
-    _cookieController.dispose();
-    _pathFocusNode.dispose();
-    _cookieFocusNode.dispose();
-    super.dispose();
-  }
+  static const _subtitles = {'off': 'Desactivados', 'es': 'Español', 'en': 'Inglés'};
+  static const _qualities = {
+    'auto': 'Automática',
+    '1080': '1080p',
+    '720': '720p',
+    '480': '480p (ahorra datos)',
+  };
 
   @override
   Widget build(BuildContext context) {
+    final settings = context.watch<SettingsProvider>();
     return Scaffold(
       appBar: AppBar(title: const Text('Ajustes')),
-      body: Consumer<SettingsProvider>(
-        builder: (context, provider, child) {
-          if (provider.isLoading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          
-          // Initial sync when data loads (only once)
-          // This allows the user to modify the text afterwards without it being reset
-          if (!_isDataLoaded) {
-             _pathController.text = provider.downloadPath;
-             _cookieController.text = provider.cookie;
-             _isDataLoaded = true;
-             // Force focus on Path input initially for TV
-             WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (_pathFocusNode.canRequestFocus) {
-                  _pathFocusNode.requestFocus();
-                }
-             });
-          }
-
-          return Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: ListView(
+      body: ContentWidth(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [
+            SettingsSection(
+              title: 'Proveedores',
               children: [
-                const Text(
-                  'Carpeta de Descargas',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                const Text('Escribe la ruta absoluta donde quieres guardar los vídeos:'),
-                const SizedBox(height: 8),
-                // Read-Only Display of Path
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[800],
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.white24),
+                for (final source in ContentSource.values)
+                  SwitchListTile(
+                    secondary: const Icon(Icons.tv),
+                    title: Text(source.label),
+                    subtitle: Text(_describe(source)),
+                    value: settings.isSourceEnabled(source),
+                    onChanged: (enabled) => _setSource(context, settings, source, enabled),
                   ),
-                  child: Row(
-                    children: [
-                       const Icon(Icons.folder, color: Colors.orange),
-                       const SizedBox(width: 12),
-                       Expanded(
-                         child: Text(
-                           _pathController.text, 
-                           style: const TextStyle(fontFamily: 'monospace'),
-                           overflow: TextOverflow.ellipsis,
-                         ),
-                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ElevatedButton.icon(
-                  onPressed: () {
-                     showDialog(
-                       context: context, 
-                       builder: (context) {
-                          final tempController = TextEditingController(text: _pathController.text);
-                          return AlertDialog(
-                            backgroundColor: Colors.grey[900],
-                            title: const Text('Editar Ruta de Descarga', style: TextStyle(color: Colors.white)),
-                            content: TextField(
-                              controller: tempController,
-                              autofocus: true,
-                              style: const TextStyle(color: Colors.white),
-                              decoration: const InputDecoration(
-                                hintText: '/storage/...',
-                                hintStyle: TextStyle(color: Colors.white54),
-                                enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.orange)),
-                                focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.orange, width: 2)),
-                              ),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(context),
-                                child: const Text('Cancelar'),
-                              ),
-                              ElevatedButton(
-                                style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-                                onPressed: () {
-                                   setState(() {
-                                      _pathController.text = tempController.text;
-                                   });
-                                   Navigator.pop(context);
-                                },
-                                child: const Text('Aceptar', style: TextStyle(color: Colors.black)),
-                              ),
-                            ],
-                          );
-                       }
-                     );
-                  },
-                  icon: const Icon(Icons.edit),
-                  label: const Text('EDITAR RUTA MANUALMENTE'),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    ActionChip(
-                      label: const Text('Por Defecto (Downloads)'),
-                      onPressed: () {
-                         setState(() {
-                            _pathController.text = '/storage/emulated/0/Download';
-                         });
-                      },
-                    ),
-                    ActionChip(
-                      label: const Text('Movies'),
-                      onPressed: () {
-                         setState(() {
-                            _pathController.text = '/storage/emulated/0/Movies';
-                         });
-                      },
-                    ),
-                  ],
-                ),
-                const Divider(height: 32),
-                const Text(
-                  'Autenticación (Cookies)',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                const Text('Pega aquí el valor de la header "Cookie" para acceder al contenido:'),
-                const SizedBox(height: 8),
-                // Read-Only Display of Cookie
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[800],
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.white24),
-                  ),
-                  child: Row(
-                    children: [
-                       const Icon(Icons.security, color: Colors.orange),
-                       const SizedBox(width: 12),
-                       Expanded(
-                         child: Text(
-                           _cookieController.text.isEmpty ? 'Sin cookies' : 'Cookies configuradas', 
-                           style: const TextStyle(fontFamily: 'monospace', color: Colors.white70),
-                           overflow: TextOverflow.ellipsis,
-                         ),
-                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ElevatedButton.icon(
-                  onPressed: () {
-                     showDialog(
-                       context: context, 
-                       builder: (context) {
-                          final tempController = TextEditingController(text: _cookieController.text);
-                          return AlertDialog(
-                            backgroundColor: Colors.grey[900],
-                            title: const Text('Editar Cookie', style: TextStyle(color: Colors.white)),
-                            content: TextField(
-                              controller: tempController,
-                              autofocus: true,
-                              maxLines: 4,
-                              style: const TextStyle(color: Colors.white),
-                              decoration: const InputDecoration(
-                                hintText: 'Pega aquí el valor de la cookie...',
-                                hintStyle: TextStyle(color: Colors.white54),
-                                enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.orange)),
-                                focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.orange, width: 2)),
-                              ),
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(context),
-                                child: const Text('Cancelar'),
-                              ),
-                              ElevatedButton(
-                                style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-                                onPressed: () {
-                                   setState(() {
-                                      _cookieController.text = tempController.text;
-                                   });
-                                   Navigator.pop(context);
-                                },
-                                child: const Text('Aceptar', style: TextStyle(color: Colors.black)),
-                              ),
-                            ],
-                          );
-                       }
-                     );
-                  },
-                  icon: const Icon(Icons.edit),
-                  label: const Text('EDITAR COOKIE'),
-                ),
-                const SizedBox(height: 16),
-                const Divider(height: 32),
-                const Text(
-                  'Sección Principal al Iniciar:',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                Consumer<SettingsProvider>(
-                  builder: (context, provider, _) {
-                    return DropdownButton<AppTab>(
-                      value: provider.defaultSection,
-                      isExpanded: true,
-                      dropdownColor: Colors.grey[900],
-                      items: const [
-                        AppTab.programs,
-                        AppTab.live,
-                        AppTab.news,
-                        AppTab.series,
-                        AppTab.documentaries,
-                        AppTab.rtve,
-                      ].map((tab) => DropdownMenuItem(value: tab, child: Text(tab.label))).toList(),
-                      onChanged: (value) {
-                        if (value != null) provider.setDefaultSection(value);
-                      },
-                    );
-                  }
-                ),
-                const Divider(height: 32),
-                const Text(
-                  'Preferencias de Reproducción:',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                const Text('Subtítulos por defecto:'),
-                Consumer<SettingsProvider>(
-                  builder: (context, provider, _) {
-                    return DropdownButton<String>(
-                      value: provider.defaultSubtitleLanguage,
-                      isExpanded: true,
-                      dropdownColor: Colors.grey[900],
-                      items: const [
-                        DropdownMenuItem(value: 'off', child: Text('Desactivados')),
-                        DropdownMenuItem(value: 'es', child: Text('Español')),
-                        DropdownMenuItem(value: 'en', child: Text('Inglés')),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) provider.setDefaultSubtitleLanguage(value);
-                      },
-                    );
-                  }
-                ),
-                const SizedBox(height: 16),
-                const Text('Calidad por defecto:'),
-                Consumer<SettingsProvider>(
-                  builder: (context, provider, _) {
-                    return DropdownButton<String>(
-                      value: provider.defaultQuality,
-                      isExpanded: true,
-                      dropdownColor: Colors.grey[900],
-                      items: const [
-                        DropdownMenuItem(value: 'auto', child: Text('Automática (Mejor disponible)')),
-                        DropdownMenuItem(value: '1080', child: Text('1080p')),
-                        DropdownMenuItem(value: '720', child: Text('720p')),
-                        DropdownMenuItem(value: '480', child: Text('480p')), // Data saver
-                      ],
-                      onChanged: (value) {
-                        if (value != null) provider.setDefaultQuality(value);
-                      },
-                    );
-                  }
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      provider.setDownloadPath(_pathController.text);
-                      provider.setCookie(_cookieController.text);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Configuración guardada.')),
-                      );
-                    },
-                    child: const Text('Guardar'),
-                  ),
-                ),
-                const SizedBox(height: 32), // Padding bottom for TV overscan
               ],
             ),
-          );
-        },
+            SettingsSection(
+              title: 'General',
+              children: [
+                _ChoiceTile<AppTab>(
+                  icon: Icons.home_outlined,
+                  title: 'Sección al iniciar',
+                  value: settings.defaultSection,
+                  options: {
+                    for (final tab in AppTab.values)
+                      if (tab != AppTab.settings) tab: tab.label,
+                  },
+                  onChanged: settings.setDefaultSection,
+                ),
+                _ChoiceTile<String>(
+                  icon: Icons.high_quality_outlined,
+                  title: 'Calidad de reproducción',
+                  value: settings.defaultQuality,
+                  options: _qualities,
+                  onChanged: settings.setDefaultQuality,
+                ),
+                _ChoiceTile<String>(
+                  icon: Icons.subtitles_outlined,
+                  title: 'Subtítulos',
+                  value: settings.defaultSubtitleLanguage,
+                  options: _subtitles,
+                  onChanged: settings.setDefaultSubtitleLanguage,
+                ),
+              ],
+            ),
+            SettingsSection(
+              title: 'Descargas',
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.folder_outlined),
+                  title: const Text('Carpeta de descargas'),
+                  subtitle: Text(settings.downloadPath, maxLines: 3, overflow: TextOverflow.ellipsis),
+                  onTap: () => _changeFolder(context, settings),
+                ),
+              ],
+            ),
+            if (settings.isSourceEnabled(ContentSource.atresplayer))
+              SettingsSection(
+                title: 'Cuenta de Atresplayer',
+                children: [
+                  ListTile(
+                    leading: Icon(settings.cookie.isEmpty ? Icons.lock_open_outlined : Icons.lock_outlined),
+                    title: const Text('Cookie de sesión'),
+                    subtitle: Text(settings.cookie.isEmpty
+                        ? 'Sin configurar. Solo hace falta para el contenido de tu suscripción.'
+                        : 'Configurada'),
+                    onTap: () => _changeCookie(context, settings),
+                  ),
+                ],
+              ),
+            const DiagnosticsSection(),
+            const _About(),
+          ],
+        ),
       ),
     );
   }
+
+  static String _describe(ContentSource source) => switch (source) {
+        ContentSource.atresplayer => 'Antena 3, laSexta, Neox, Nova, Mega…',
+        ContentSource.rtve => 'Programas a la carta, y 24h y Clan en directo. No necesita cuenta',
+      };
+
+  static void _tell(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _setSource(BuildContext context, SettingsProvider settings, ContentSource source, bool enabled) async {
+    final changed = await settings.setSourceEnabled(source, enabled);
+    if (!changed && context.mounted) _tell(context, 'Tiene que quedar al menos un proveedor activado.');
+  }
+
+  Future<void> _changeFolder(BuildContext context, SettingsProvider settings) async {
+    final String? path;
+    if (Platform.isAndroid) {
+      // The system folder picker doesn't give paths ffmpeg can write to.
+      final private = (await getApplicationDocumentsDirectory()).path;
+      if (!context.mounted) return;
+      const other = '';
+      final folders = {
+        private: ('Dentro de la app', 'Se borran al desinstalarla'),
+        '/storage/emulated/0/Movies/TVMax': ('Películas', 'Visibles en la galería y otros reproductores'),
+        '/storage/emulated/0/Download/TVMax': ('Descargas', 'Visibles en el gestor de archivos'),
+        other: ('Otra carpeta…', 'Escribir la ruta, por ejemplo de una tarjeta SD'),
+      };
+      final chosen = await showOptions<String>(
+        context,
+        title: 'Carpeta de descargas',
+        options: folders.keys.toList(),
+        selected: settings.downloadPath,
+        labelOf: (folder) => folders[folder]!.$1,
+        detailOf: (folder) => folders[folder]!.$2,
+      );
+      if (!context.mounted) return;
+      path = chosen == other ? await _askFolder(context, settings) : chosen;
+    } else {
+      path = await _pickFolder(context, settings);
+    }
+    if (path == null || path.trim().isEmpty || path == settings.downloadPath) return;
+
+    try {
+      await DownloadPaths.ensureWritable(path.trim());
+      await settings.setDownloadPath(path.trim());
+      if (context.mounted) _tell(context, 'Las próximas descargas se guardarán ahí.');
+    } on FolderNotWritableException {
+      if (context.mounted) _tell(context, 'TVMax no puede escribir en esa carpeta. Elige otra.');
+    }
+  }
+
+  Future<String?> _pickFolder(BuildContext context, SettingsProvider settings) async {
+    try {
+      final folder = await FilePicker.pickDirectory(
+        dialogTitle: 'Carpeta de descargas',
+        initialDirectory: settings.downloadPath,
+      );
+      return folder?.toFilePath();
+    } catch (e) {
+      LoggerService().warning('[Settings] Sin diálogo de carpetas: $e');
+      return context.mounted ? _askFolder(context, settings) : null;
+    }
+  }
+
+  Future<String?> _askFolder(BuildContext context, SettingsProvider settings) => showDialog<String>(
+        context: context,
+        builder: (_) => _TextDialog(
+          title: 'Carpeta de descargas',
+          label: 'Ruta completa',
+          initialValue: settings.downloadPath,
+        ),
+      );
+
+  Future<void> _changeCookie(BuildContext context, SettingsProvider settings) async {
+    final cookie = await showDialog<String>(
+      context: context,
+      builder: (_) => _TextDialog(
+        title: 'Cookie de Atresplayer',
+        label: 'Valor de la cabecera «Cookie»',
+        initialValue: settings.cookie,
+        maxLines: 4,
+      ),
+    );
+    if (cookie == null) return;
+    await settings.setCookie(cookie);
+    if (context.mounted) _tell(context, cookie.trim().isEmpty ? 'Cookie borrada' : 'Cookie guardada');
+  }
+}
+
+/// Setting with a few fixed values. Opens a list, which a remote handles
+/// better than a dropdown.
+class _ChoiceTile<T> extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final T value;
+  final Map<T, String> options;
+  final ValueChanged<T> onChanged;
+
+  const _ChoiceTile({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: Text(options[value] ?? '$value'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () async {
+          final chosen = await showOptions<T>(
+            context,
+            title: title,
+            options: options.keys.toList(),
+            labelOf: (option) => options[option]!,
+            selected: value,
+          );
+          if (chosen != null) onChanged(chosen);
+        },
+      );
+}
+
+class _TextDialog extends StatefulWidget {
+  final String title;
+  final String label;
+  final String initialValue;
+  final int maxLines;
+
+  const _TextDialog({required this.title, required this.label, required this.initialValue, this.maxLines = 1});
+
+  @override
+  State<_TextDialog> createState() => _TextDialogState();
+}
+
+class _TextDialogState extends State<_TextDialog> {
+  late final _controller = TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _accept() => Navigator.pop(context, _controller.text);
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true, // the keyboard leaves little room in landscape
+        title: Text(widget.title),
+        content: SizedBox(
+          width: 480,
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            maxLines: widget.maxLines,
+            onSubmitted: widget.maxLines == 1 ? (_) => _accept() : null,
+            decoration: InputDecoration(labelText: widget.label, border: const OutlineInputBorder()),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+          FilledButton(onPressed: _accept, child: const Text('Guardar')),
+        ],
+      );
+}
+
+class _About extends StatefulWidget {
+  const _About();
+
+  @override
+  State<_About> createState() => _AboutState();
+}
+
+class _AboutState extends State<_About> {
+  late final _version = sl<DiagnosticsService>().version();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: _version,
+        builder: (context, version) => Text(
+          'TVMax ${version.data ?? ''}',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      );
 }

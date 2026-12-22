@@ -2,30 +2,20 @@ import 'package:dartz/dartz.dart';
 import '../../../../core/entities/content_source.dart';
 import '../../../../core/error/exceptions.dart';
 import '../../../../core/error/failures.dart';
+import '../../../../core/utils/logger_service.dart';
 import '../../domain/entities/episode.dart';
 import '../../domain/repositories/episodes_repository.dart';
 import '../datasources/episodes_remote_data_source.dart';
 import '../datasources/episodes_local_data_source.dart';
 
 class EpisodesRepositoryImpl implements EpisodesRepository {
-  final EpisodesRemoteDataSource remoteDataSource;
-  final EpisodesRemoteDataSource rtveRemoteDataSource;
+  final Map<ContentSource, EpisodesRemoteDataSource> remoteDataSources;
   final EpisodesLocalDataSource localDataSource;
 
   EpisodesRepositoryImpl({
-    required this.remoteDataSource,
-    required this.rtveRemoteDataSource,
+    required this.remoteDataSources,
     required this.localDataSource,
   });
-
-  EpisodesRemoteDataSource _remoteFor(ContentSource source) {
-    switch (source) {
-      case ContentSource.atresplayer:
-        return remoteDataSource;
-      case ContentSource.rtve:
-        return rtveRemoteDataSource;
-    }
-  }
 
   @override
   Future<Either<Failure, List<Episode>>> getEpisodes(
@@ -34,16 +24,21 @@ class EpisodesRepositoryImpl implements EpisodesRepository {
     ContentSource source = ContentSource.atresplayer,
   }) async {
     try {
-      final remoteEpisodes = await _remoteFor(source).getEpisodes(formatId, page: page);
+      final remoteEpisodes = await remoteDataSources[source]!.getEpisodes(formatId, page: page);
       await localDataSource.cacheEpisodes(remoteEpisodes, formatId);
       return Right(remoteEpisodes);
     } catch (e) {
-      try {
-         final localEpisodes = await localDataSource.getLastEpisodes(formatId);
-         return Right(localEpisodes);
-      } catch (cacheError) {
-         return const Left(NetworkFailure('Could not fetch episodes and no offline data'));
+      LoggerService().warning('[Episodes] ${source.label}, programa $formatId, página $page: $e');
+      // The saved episodes stand in for the first page only: they are not split
+      // into pages, and returning them for every one would never end.
+      if (page == 0) {
+        try {
+          return Right(await localDataSource.getLastEpisodes(formatId));
+        } on CacheException {
+          // Nothing saved for this program.
+        }
       }
+      return const Left(NetworkFailure('No se pudieron cargar los episodios'));
     }
   }
 
@@ -53,7 +48,7 @@ class EpisodesRepositoryImpl implements EpisodesRepository {
     ContentSource source = ContentSource.atresplayer,
   }) async {
     try {
-      final url = await _remoteFor(source).getStreamingUrl(contentId);
+      final url = await remoteDataSources[source]!.getStreamingUrl(contentId);
       return Right(url);
     } on DrmProtectedException {
       return const Left(DrmProtectedFailure());
@@ -61,9 +56,10 @@ class EpisodesRepositoryImpl implements EpisodesRepository {
       return Left(PremiumContentFailure('Contenido Premium o No Disponible', e.statusCode));
     } on ServerException catch (e) {
       if (e.statusCode == 404) return const Left(ServerFailure('Este vídeo ya no está disponible', 404));
-      return Left(ServerFailure('Server Error', e.statusCode));
+      return Left(ServerFailure('El servidor no responde bien (${e.statusCode ?? 'sin código'})', e.statusCode));
     } catch (e) {
-      return const Left(ServerFailure());
+      LoggerService().warning('[Episodes] ${source.label}, enlace de $contentId: $e');
+      return const Left(NetworkFailure('No se pudo conectar con el servidor'));
     }
   }
 }

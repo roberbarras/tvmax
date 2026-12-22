@@ -1,57 +1,51 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import 'main_screen.dart';
-import 'features/player/presentation/providers/downloads_provider.dart';
-import 'features/programs/presentation/providers/programs_provider.dart';
-import 'features/programs/presentation/providers/news_provider.dart';
-import 'features/programs/presentation/providers/series_provider.dart';
-import 'features/programs/presentation/providers/documentaries_provider.dart';
-import 'features/programs/presentation/providers/rtve_provider.dart';
-import 'features/settings/presentation/providers/settings_provider.dart';
-import 'features/favorites/presentation/providers/favorites_provider.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:provider/provider.dart';
+import 'core/presentation/theme/app_theme.dart';
 import 'core/providers/navigation_provider.dart';
-import 'injection_container.dart' as di;
-
 import 'core/utils/logger_service.dart';
+import 'features/favorites/presentation/providers/favorites_provider.dart';
+import 'features/player/presentation/providers/downloads_provider.dart';
+import 'features/settings/presentation/providers/settings_provider.dart';
+import 'injection_container.dart' as di;
+import 'main_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
-  try {
-    print('[Main] Initializing MediaKit...');
-    MediaKit.ensureInitialized();
-  } catch (e) {
-    print('[Main] MediaKit Init Failed: $e');
-  }
+  _logUncaughtErrors();
+  MediaKit.ensureInitialized();
+  await di.init();
 
-  try {
-    print('[Main] Initializing DI...');
-    await di.init();
-  } catch (e) {
-    print('[Main] DI Init Failed: $e');
-  }
-  
-  await LoggerService().init();
+  final settings = di.sl<SettingsProvider>();
+  await settings.loadSettings();
+  await LoggerService().init(enabled: settings.saveLogs);
+  di.sl<NavigationProvider>().setTab(settings.defaultSection);
+  unawaited(_step('favoritos', di.sl<FavoritesProvider>().loadFavorites));
 
-  // Pre-load critical data to avoid modify-during-build errors
-  try {
-     print('[Main] Loading Settings...');
-     await di.sl<SettingsProvider>().loadSettings();
-     print('[Main] Settings Loaded.');
-  } catch (e) {
-     print('[Main] Settings Load Failed: $e');
-  }
-
-  try {
-     print('[Main] Loading Favorites...');
-     di.sl<FavoritesProvider>().loadFavorites(); 
-  } catch (e) {
-     print('[Main] Favorites Load Failed: $e');
-  }
-  
-  print('[Main] Running App...');
   runApp(const MyApp());
+}
+
+/// Errors nobody handles end up in the log the user can export.
+void _logUncaughtErrors() {
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    LoggerService().error('[Flutter] ${details.context ?? 'Error'}', details.exception, details.stack);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    LoggerService().error('[App] Error no controlado', error, stack);
+    return true;
+  };
+}
+
+Future<void> _step(String name, Future<void> Function() action) async {
+  try {
+    await action();
+  } catch (e, stack) {
+    LoggerService().error('[App] No se pudo cargar: $name', e, stack);
+  }
 }
 
 class MyApp extends StatelessWidget {
@@ -61,53 +55,22 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(
-          create: (_) => di.sl<ProgramsProvider>(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => di.sl<NewsProvider>(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => di.sl<SeriesProvider>(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => di.sl<DocumentariesProvider>(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => di.sl<RtveProvider>(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => di.sl<DownloadsProvider>(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => di.sl<SettingsProvider>(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => di.sl<FavoritesProvider>(),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => di.sl<NavigationProvider>(),
-        ),
+        // Created by the container, which also hands them to other providers:
+        // .value, so that they are not disposed from here.
+        ChangeNotifierProvider.value(value: di.sl<SettingsProvider>()),
+        ChangeNotifierProvider.value(value: di.sl<FavoritesProvider>()),
+        ChangeNotifierProvider.value(value: di.sl<NavigationProvider>()),
+        // Not lazy: it recovers the downloads the app left halfway.
+        ChangeNotifierProvider(create: (_) => di.sl<DownloadsProvider>(), lazy: false),
       ],
       child: MaterialApp(
         title: 'TVMax',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          primarySwatch: Colors.orange,
-          brightness: Brightness.dark,
-          useMaterial3: true,
-          scaffoldBackgroundColor: const Color(0xFF141414),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-          ),
-          // cardTheme: CardTheme(
-          //   color: const Color(0xFF1E1E1E),
-          //   shape: RoundedRectangleBorder(
-          //     borderRadius: BorderRadius.circular(8),
-          //   ),
-          // ),
-        ),
+        theme: AppTheme.dark,
+        // Texts of Flutter itself: "Atrás", "Copiar", "Pegar"...
+        locale: const Locale('es'),
+        supportedLocales: const [Locale('es')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: const MainScreen(),
       ),
     );

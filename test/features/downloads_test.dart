@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,27 +11,58 @@ import 'package:tvflix/core/error/failures.dart';
 import 'package:tvflix/features/episodes/domain/entities/episode.dart';
 import 'package:tvflix/features/player/data/datasources/downloads_local_data_source.dart';
 import 'package:tvflix/features/player/domain/entities/download_item.dart';
+import 'package:tvflix/features/player/domain/entities/download_task.dart';
 import 'package:tvflix/features/player/domain/repositories/player_repository.dart';
 import 'package:tvflix/features/player/domain/usecases/download_video.dart';
 import 'package:tvflix/features/player/presentation/providers/downloads_provider.dart';
 import 'package:tvflix/features/settings/presentation/providers/settings_provider.dart';
 
-/// Writes a small file where the real data sources would put the video.
+/// Writes a small file where the real downloader would put the video.
 class FakePlayerRepository implements PlayerRepository {
-  final audioUrls = <String?>[];
+  final requests = <DownloadRequest>[];
+  final discarded = <String>[];
+  Set<String>? kept;
+
+  /// Failures to return, one per call, before starting to succeed.
+  final failures = <DownloadFailure>[];
+
+  /// When set, downloads wait for it (or for being cancelled).
+  Completer<void>? gate;
+  int running = 0;
+  int maxRunning = 0;
 
   @override
-  Future<Either<Failure, String>> downloadVideo(String url, String fileName,
-      {String? audioUrl, String? customPath, Function(int)? onStart}) async {
-    audioUrls.add(audioUrl);
-    final file = File(p.join(customPath!, '$fileName.mp4'));
-    await file.writeAsString('video from $url');
+  Future<Either<DownloadFailure, String>> downloadVideo(DownloadRequest request,
+      {required CancelToken cancel, void Function(DownloadProgress progress)? onProgress}) async {
+    requests.add(request);
+    if (++running > maxRunning) maxRunning = running;
+    onProgress?.call(const DownloadProgress(fraction: 0.5, bytes: 10));
+    if (gate != null) await Future.any([gate!.future, cancel.whenCancelled]);
+    running--;
+    if (cancel.isCancelled) return const Left(DownloadFailure(DownloadFailureKind.cancelled, 'x'));
+    if (failures.isNotEmpty) return Left(failures.removeAt(0));
+    final file = File(p.join(request.directory, '${request.fileName}.mp4'));
+    await file.writeAsString('video from ${request.url}');
     return Right(file.path);
   }
 
   @override
-  Future<Either<Failure, void>> playVideo(String url) async => const Right(null);
+  Future<void> discardPartial(String id) async => discarded.add(id);
+
+  @override
+  Future<void> discardPartialsExcept(Set<String> ids) async => kept = ids;
 }
+
+DownloadItem hormiguero(String id, {String? episode, String quality = '1280x720'}) => DownloadItem(
+      id: id,
+      title: 'El Hormiguero - ${episode ?? 'Programa $id'} [$quality]',
+      url: 'https://example.com/$id.m3u8',
+      audioUrl: 'https://example.com/$id-audio-es.m3u8',
+      episodeTitle: episode ?? 'Programa $id',
+      programId: 'fmt1',
+      programTitle: 'El Hormiguero',
+      quality: quality,
+    );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,7 +77,7 @@ void main() {
   setUp(() async {
     folder = await Directory.systemTemp.createTemp('tvmax_downloads_');
     db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
-        options: OpenDatabaseOptions(version: 5, onCreate: DatabaseHelper.createDB, singleInstance: false));
+        options: OpenDatabaseOptions(version: DatabaseHelper.schemaVersion, onCreate: DatabaseHelper.createDB, singleInstance: false));
     store = DownloadsLocalDataSource(database: () async => db);
     SharedPreferences.setMockInitialValues({'download_path': folder.path});
     settings = SettingsProvider(sharedPreferences: await SharedPreferences.getInstance());
@@ -61,22 +93,32 @@ void main() {
   /// A provider as on app start: it loads the saved list and checks the disk.
   Future<DownloadsProvider> openApp() async {
     final provider = DownloadsProvider(
-      downloadVideoUseCase: DownloadVideo(repository),
+      downloadVideo: DownloadVideo(repository),
       settingsProvider: settings,
       store: store,
-      enableNotifications: false,
+      retryDelay: Duration.zero,
     );
     await provider.ready;
     return provider;
   }
 
-  Future<void> downloadEpisode(DownloadsProvider provider, String id) async {
-    provider.addDownload(id, 'El Hormiguero - Programa $id [1280x720]', 'https://example.com/$id.m3u8',
-        audioUrl: 'https://example.com/$id-audio-es.m3u8', episodeTitle: 'Programa $id', programId: 'fmt1', programTitle: 'El Hormiguero', quality: '1280x720');
-    for (var i = 0; i < 1000 && provider.downloadFor(id)!.status != DownloadStatus.completed; i++) {
+  Future<void> waitFor(bool Function() condition) async {
+    for (var i = 0; i < 500 && !condition(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
+    expect(condition(), isTrue);
   }
+
+  Future<void> download(DownloadsProvider provider, DownloadItem item) async {
+    await provider.addDownload(item);
+    await waitFor(() => provider.isDownloaded(item.id));
+    // Saved too, so that a test can "close the app" right after.
+    while (!(await store.getAll()).any((d) => d.id == item.id && d.status == DownloadStatus.completed)) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  Future<void> downloadEpisode(DownloadsProvider provider, String id) => download(provider, hormiguero(id));
 
   test('a finished download is still listed, on disk and playable after restarting', () async {
     final first = await openApp();
@@ -91,7 +133,7 @@ void main() {
     expect(item.quality, '1280x720');
     expect(item.fileSize, greaterThan(0));
     expect(item.audioUrl, 'https://example.com/ep1-audio-es.m3u8'); // kept for retries
-    expect(repository.audioUrls, ['https://example.com/ep1-audio-es.m3u8']);
+    expect(repository.requests.single.audioUrl, 'https://example.com/ep1-audio-es.m3u8');
     expect(second.isDownloaded('ep1'), isTrue);
     expect(second.localFileFor('ep1'), p.join(folder.path, 'El Hormiguero - Programa ep1 1280x720.mp4'));
     expect(second.programHasDownloads('fmt1', 'El Hormiguero'), isTrue);
@@ -164,14 +206,20 @@ void main() {
   test('episodes with the same title are downloaded to different files', () async {
     final provider = await openApp();
     for (final id in ['a1', 'b2']) {
-      provider.addDownload(id, 'El Hormiguero - Luis Fonsi [640x360]', 'https://example.com/$id.m3u8',
-          episodeTitle: 'Luis Fonsi', programId: 'fmt1', programTitle: 'El Hormiguero', quality: '640x360');
-      for (var i = 0; i < 1000 && provider.downloadFor(id)!.status != DownloadStatus.completed; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
+      await download(provider, hormiguero(id, episode: 'Luis Fonsi', quality: '640x360'));
     }
     expect(p.basename(provider.localFileFor('a1')!), 'El Hormiguero - Luis Fonsi 640x360.mp4');
     expect(p.basename(provider.localFileFor('b2')!), 'El Hormiguero - Luis Fonsi 640x360 b2.mp4');
+    provider.dispose();
+  });
+
+  test('two episodes with the same title downloading at once do not share a file', () async {
+    final provider = await openApp();
+    await Future.wait([
+      for (final id in ['a1', 'b2']) provider.addDownload(hormiguero(id, episode: 'Luis Fonsi')),
+    ]);
+    await waitFor(() => provider.isDownloaded('a1') && provider.isDownloaded('b2'));
+    expect(provider.localFileFor('a1'), isNot(provider.localFileFor('b2')));
     provider.dispose();
   });
 
@@ -189,16 +237,100 @@ void main() {
 
   test('a file that belongs to a download is not given to another episode', () async {
     final provider = await openApp();
-    provider.addDownload('visit1', 'El Hormiguero - Luis Fonsi [640x360]', 'u',
-        episodeTitle: 'Luis Fonsi', programId: 'fmt1', programTitle: 'El Hormiguero', quality: '640x360');
-    for (var i = 0; i < 1000 && !provider.isDownloaded('visit1'); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-    }
+    await download(provider, hormiguero('visit1', episode: 'Luis Fonsi', quality: '640x360'));
     await provider.adoptExistingFiles(programId: 'fmt1', programTitle: 'El Hormiguero', episodes: const [
       Episode(id: 'visit1', title: 'Luis Fonsi', description: ''),
       Episode(id: 'visit2', title: 'Luis Fonsi', description: ''),
     ]);
     expect(provider.downloads.map((d) => d.id), ['visit1']);
+    provider.dispose();
+  });
+
+  test('new files keep their accents and are recognised after reinstalling', () async {
+    await File(p.join(folder.path, 'Españoles en el mundo - Bogotá año 2 1280x720.mp4')).writeAsString('x');
+    // The same title as versions up to 1.2 wrote it.
+    await File(p.join(folder.path, 'Aqu la Tierra - Otoo Auto.mp4')).writeAsString('x');
+
+    final provider = await openApp();
+    expect(provider.programHasDownloads('p1', 'Españoles en el mundo'), isTrue);
+    expect(provider.programHasDownloads('p2', 'Aquí la Tierra'), isTrue);
+    await provider.adoptExistingFiles(
+        programId: 'p1',
+        programTitle: 'Españoles en el mundo',
+        episodes: const [Episode(id: 'e1', title: '¡Bogotá, año 2!', description: '')]);
+    await provider.adoptExistingFiles(
+        programId: 'p2',
+        programTitle: 'Aquí la Tierra',
+        episodes: const [Episode(id: 'e2', title: 'Otoño', description: '')]);
+    expect(provider.isDownloaded('e1'), isTrue);
+    expect(provider.isDownloaded('e2'), isTrue);
+    provider.dispose();
+  });
+
+  test('a cut connection is retried by itself', () async {
+    repository.failures.addAll(List.filled(2, const DownloadFailure(DownloadFailureKind.network, 'Sin conexión')));
+    final provider = await openApp();
+    await downloadEpisode(provider, 'ep1');
+    expect(repository.requests, hasLength(3));
+    expect(provider.downloadFor('ep1')!.error, isNull);
+    provider.dispose();
+  });
+
+  test('a failure that would repeat stops, says why and can be retried', () async {
+    repository.failures.add(const DownloadFailure(DownloadFailureKind.noSpace, 'No queda espacio'));
+    final provider = await openApp();
+    final errors = <String>[];
+    provider.errorStream.listen(errors.add);
+    await provider.addDownload(hormiguero('ep1'));
+    await waitFor(() => provider.downloadFor('ep1')!.status == DownloadStatus.failed);
+    await waitFor(() => !provider.hasActiveDownloads && errors.isNotEmpty);
+    expect(repository.requests, hasLength(1));
+    expect(errors.single, contains('No queda espacio'));
+    expect((await store.getAll()).single.error, 'No queda espacio');
+
+    await provider.retryDownload('ep1');
+    await waitFor(() => provider.isDownloaded('ep1'));
+    provider.dispose();
+  });
+
+  test('only two downloads run at once and the rest wait their turn', () async {
+    repository.gate = Completer();
+    final provider = await openApp();
+    for (final id in ['a', 'b', 'c', 'd']) {
+      await provider.addDownload(hormiguero(id));
+    }
+    await waitFor(() => repository.requests.length == 2);
+    expect(provider.activeCount, 4);
+    expect(provider.downloadFor('c')!.status, DownloadStatus.queued);
+    expect(provider.progressOf('a').value.fraction, 0.5);
+
+    repository.gate!.complete();
+    await waitFor(() => provider.downloads.every((d) => d.status == DownloadStatus.completed));
+    expect(repository.maxRunning, 2);
+    expect(repository.requests.take(2).map((r) => r.id).toSet(), {'a', 'b'}, reason: 'oldest first');
+    provider.dispose();
+  });
+
+  test('cancelling stops the download, cleans up and is not an error', () async {
+    repository.gate = Completer();
+    final provider = await openApp();
+    final errors = <String>[];
+    provider.errorStream.listen(errors.add);
+    await provider.addDownload(hormiguero('ep1'));
+    await waitFor(() => repository.requests.isNotEmpty);
+
+    await provider.cancelDownload('ep1');
+    expect(provider.downloads, isEmpty);
+    expect(await store.getAll(), isEmpty);
+    expect(repository.discarded, ['ep1']);
+    expect(errors, isEmpty);
+    provider.dispose();
+  });
+
+  test('partial files of downloads that can continue are kept on start', () async {
+    await store.save(DownloadItem(id: 'half', title: 'X - Y [Auto]', url: 'u', status: DownloadStatus.interrupted));
+    final provider = await openApp();
+    expect(repository.kept, {'half'});
     provider.dispose();
   });
 }

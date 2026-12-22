@@ -18,7 +18,7 @@ class ServerFailure extends Failure {
   const ServerFailure([super.message = 'Server Error', this.statusCode]);
   
   @override
-  List<Object> get props => [message, if (statusCode != null) statusCode!];
+  List<Object> get props => [message, ?statusCode];
 }
 
 /// Represents a failure when loading data from local cache/database.
@@ -37,12 +37,23 @@ class PremiumContentFailure extends Failure {
   const PremiumContentFailure([super.message = 'Contenido Premium o No Disponible', this.statusCode]);
 
   @override
-  List<Object> get props => [message, if (statusCode != null) statusCode!];
+  List<Object> get props => [message, ?statusCode];
 }
 
-/// Represents a failure when download stalls.
-class DownloadStuckFailure extends Failure {
-  const DownloadStuckFailure([super.message = 'Download Stuck']);
+enum DownloadFailureKind { cancelled, network, expired, folder, noSpace, missingTool, protected, other }
+
+/// Why a download stopped. [message] is for the user; [detail] for the log.
+class DownloadFailure extends Failure {
+  final DownloadFailureKind kind;
+  final String detail;
+
+  const DownloadFailure(this.kind, super.message, [this.detail = '']);
+
+  /// Worth trying again without the user doing anything.
+  bool get isTransient => kind == DownloadFailureKind.network || kind == DownloadFailureKind.expired;
+
+  @override
+  List<Object> get props => [kind, message, detail];
 }
 
 /// The content is DRM-protected, so it is skipped instead of played.

@@ -6,13 +6,15 @@ import 'package:tvflix/features/episodes/data/datasources/rtve_episodes_remote_d
 import 'package:tvflix/features/episodes/data/models/episode_model.dart';
 import 'package:tvflix/features/programs/data/datasources/rtve_programs_remote_data_source.dart';
 import 'package:tvflix/features/programs/data/models/program_model.dart';
+import 'package:tvflix/features/programs/domain/entities/program_category.dart';
 
 // Fixtures: trimmed responses of the RTVE API captured on 2026-11-20.
 String fixture(String name) => File('test/fixtures/rtve/$name').readAsStringSync();
 
 void main() {
   group('RTVE programs (api/medios/850/programas.json)', () {
-    final programs = RtveProgramsRemoteDataSource.parsePrograms(fixture('programas_page.json'));
+    final page = RtveProgramsRemoteDataSource.parsePage(fixture('programas_page.json'));
+    final programs = page.programs;
 
     test('parses every item as an RTVE program', () {
       expect(programs, hasLength(2));
@@ -28,6 +30,20 @@ void main() {
       expect(p.imageUrlHorizontal, 'https://img.rtve.es/p/1031215?imgProgApi=imgPortada&w=400');
     });
 
+    test('knows how many pages the catalog has', () => expect(page.totalPages, 15));
+
+    test('genres decide the section, fiction first', () {
+      ProgramCategory? sectionOf(List<String> genres) => ProgramCategory.of(ProgramModel.fromRtveJson({
+            'id': '1',
+            'generos': [for (final uid in genres) {'generoInfUid': uid}],
+          }));
+      expect(sectionOf(['GE_INFOR']), ProgramCategory.news);
+      expect(sectionOf(['GEN_HISTO']), ProgramCategory.documentaries);
+      expect(sectionOf(['GEN_HISTO', 'GE_SERIES']), ProgramCategory.series);
+      expect(sectionOf(['GE_COCINA']), ProgramCategory.programs);
+      expect(sectionOf([]), ProgramCategory.programs);
+    });
+
     test('falls back to the thumbnail when there is no poster', () {
       final p = ProgramModel.fromRtveJson({
         'id': '42',
@@ -40,7 +56,7 @@ void main() {
     });
 
     test('an empty page (past the last one) yields no programs', () {
-      expect(RtveProgramsRemoteDataSource.parsePrograms('{"page":{"items":[],"number":99}}'), isEmpty);
+      expect(RtveProgramsRemoteDataSource.parsePage('{"page":{"items":[],"number":99}}').programs, isEmpty);
     });
 
     test('survives the database round trip with its source', () {

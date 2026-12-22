@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
-import '../../../../core/providers/navigation_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:path_provider/path_provider.dart';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../../core/entities/content_source.dart';
+import '../../../../core/providers/navigation_provider.dart';
 import '../../../../core/utils/logger_service.dart';
 
 class SettingsProvider extends ChangeNotifier {
@@ -18,6 +19,9 @@ class SettingsProvider extends ChangeNotifier {
   static const String _keyDefaultSection = 'default_section_name';
   static const String _keyDefaultSubtitleLanguage = 'default_subtitle_language';
   static const String _keyDefaultQuality = 'default_quality';
+  // The disabled ones are stored, so providers added later start enabled.
+  static const String _keyDisabledSources = 'disabled_sources';
+  static const String _keySaveLogs = 'save_logs';
 
   String _downloadPath = '';
   String get downloadPath => _downloadPath;
@@ -33,6 +37,18 @@ class SettingsProvider extends ChangeNotifier {
 
   String _defaultQuality = 'auto'; // 'auto', '1080', '720', '480'
   String get defaultQuality => _defaultQuality;
+
+  Set<ContentSource> _enabledSources = ContentSource.values.toSet();
+
+  /// Providers whose content is shown. Never empty.
+  Set<ContentSource> get enabledSources => Set.unmodifiable(_enabledSources);
+
+  bool isSourceEnabled(ContentSource source) => _enabledSources.contains(source);
+
+  bool _saveLogs = true;
+
+  /// Whether the log is saved to a file (Ajustes > Diagnóstico).
+  bool get saveLogs => _saveLogs;
 
   bool _isLoading = true;
   bool get isLoading => _isLoading;
@@ -63,11 +79,15 @@ class SettingsProvider extends ChangeNotifier {
     _defaultSubtitleLanguage = sharedPreferences.getString(_keyDefaultSubtitleLanguage) ?? _defaultSubtitleLanguage;
     _defaultQuality = sharedPreferences.getString(_keyDefaultQuality) ?? _defaultQuality;
 
-    LoggerService().debug('[Settings] Loaded cookie: ${_cookie.isNotEmpty ? "YES (len=${_cookie.length})" : "NO"}');
-    LoggerService().debug('[Settings] Default Section: ${_defaultSection.name}');
-    LoggerService().debug('[Settings] Default Subtitle: $_defaultSubtitleLanguage');
-    LoggerService().debug('[Settings] Default Quality: $_defaultQuality');
-    
+    final disabled = sharedPreferences.getStringList(_keyDisabledSources) ?? const [];
+    final enabled = ContentSource.values.where((s) => !disabled.contains(s.name)).toSet();
+    if (enabled.isNotEmpty) _enabledSources = enabled;
+    _saveLogs = sharedPreferences.getBool(_keySaveLogs) ?? true;
+
+    LoggerService().log('[Settings] Proveedores: ${_enabledSources.map((s) => s.label).join(', ')}. '
+        'Cookie de Atresplayer: ${_cookie.isEmpty ? 'no' : 'sí'}. Inicio: ${_defaultSection.name}. '
+        'Subtítulos: $_defaultSubtitleLanguage. Calidad: $_defaultQuality');
+
     if (_downloadPath.isEmpty) {
       // Default to downloads directory
       Directory? directory;
@@ -94,8 +114,8 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setCookie(String value) async {
     // Sanitize: remove newlines and carriage returns
     final sanitized = value.replaceAll('\n', '').replaceAll('\r', '').trim();
-    LoggerService().log('[Settings] Saving cookie (len=${sanitized.length}): ${sanitized.substring(0, sanitized.isNotEmpty ? 10 : 0)}...');
-    
+    LoggerService().log('[Settings] Cookie ${sanitized.isEmpty ? 'borrada' : 'guardada'}');
+
     _cookie = sanitized;
     await sharedPreferences.setString(_keyCookie, sanitized);
     notifyListeners();
@@ -117,5 +137,25 @@ class SettingsProvider extends ChangeNotifier {
     _defaultQuality = value;
     await sharedPreferences.setString(_keyDefaultQuality, value);
     notifyListeners();
+  }
+
+  /// Shows or hides the content of a provider. The last one enabled stays:
+  /// with none there would be nothing to watch. Returns whether it changed.
+  Future<bool> setSourceEnabled(ContentSource source, bool enabled) async {
+    if (enabled == isSourceEnabled(source)) return false;
+    if (!enabled && _enabledSources.length == 1) return false;
+    _enabledSources = {..._enabledSources};
+    enabled ? _enabledSources.add(source) : _enabledSources.remove(source);
+    notifyListeners();
+    await sharedPreferences.setStringList(
+        _keyDisabledSources, [for (final s in ContentSource.values) if (!isSourceEnabled(s)) s.name]);
+    return true;
+  }
+
+  Future<void> setSaveLogs(bool value) async {
+    _saveLogs = value;
+    LoggerService().setEnabled(value);
+    notifyListeners();
+    await sharedPreferences.setBool(_keySaveLogs, value);
   }
 }

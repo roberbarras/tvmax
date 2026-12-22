@@ -1,0 +1,203 @@
+import 'package:dartz/dartz.dart' hide State;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tvflix/core/database/database_helper.dart';
+import 'package:tvflix/core/entities/content_source.dart';
+import 'package:tvflix/core/error/failures.dart';
+import 'package:tvflix/core/presentation/theme/app_theme.dart';
+import 'package:tvflix/core/presentation/widgets/reorderable_tab_bar.dart';
+import 'package:tvflix/core/providers/navigation_provider.dart';
+import 'package:tvflix/features/favorites/presentation/providers/favorites_provider.dart';
+import 'package:tvflix/features/player/data/datasources/downloads_local_data_source.dart';
+import 'package:tvflix/features/player/domain/entities/download_item.dart';
+import 'package:tvflix/features/player/domain/entities/download_task.dart';
+import 'package:tvflix/features/player/domain/repositories/player_repository.dart';
+import 'package:tvflix/features/player/domain/usecases/download_video.dart';
+import 'package:tvflix/features/player/presentation/providers/downloads_provider.dart';
+import 'package:tvflix/features/programs/domain/entities/program.dart';
+import 'package:tvflix/features/programs/domain/entities/program_category.dart';
+import 'package:tvflix/features/programs/domain/repositories/programs_repository.dart';
+import 'package:tvflix/features/programs/domain/usecases/get_programs.dart';
+import 'package:tvflix/features/programs/presentation/providers/catalog_provider.dart';
+import 'package:tvflix/features/settings/data/diagnostics_service.dart';
+import 'package:tvflix/features/settings/presentation/providers/settings_provider.dart';
+import 'package:tvflix/injection_container.dart';
+import 'package:tvflix/main_screen.dart';
+
+// Opens every tab in windows of very different sizes. A widget that does not
+// fit makes Flutter report an overflow, which fails the test.
+
+const sizes = {
+  'small phone': Size(320, 568),
+  'phone': Size(390, 844),
+  'phone in landscape': Size(740, 360),
+  'narrow desktop window': Size(500, 400),
+  'tablet': Size(800, 1280),
+  'desktop': Size(1366, 768),
+  'full HD': Size(1920, 1080),
+};
+
+class FakePrograms implements ProgramsRepository {
+  @override
+  Future<Either<Failure, ProgramsResult>> getPrograms({
+    required ContentSource source,
+    required ProgramCategory category,
+    int page = 0,
+    bool refresh = false,
+  }) async =>
+      Right(ProgramsResult([
+        for (var i = 0; i < 30; i++)
+          Program(
+            id: '${source.name}$i',
+            title: '${source.label} $i, un programa con un título larguísimo que no cabe en una línea',
+            description: '',
+            channel: source.label,
+            source: source,
+          ),
+      ], isLast: true));
+}
+
+class FakeStore implements DownloadsLocalDataSource {
+  static const long = 'Un episodio con un título muy largo, de los que ocupan más de dos líneas en un móvil pequeño';
+
+  @override
+  Future<List<DownloadItem>> getAll() async => [
+        for (final status in DownloadStatus.values)
+          DownloadItem(
+            id: status.name,
+            title: long,
+            url: 'u',
+            episodeTitle: long,
+            programTitle: 'Un programa',
+            quality: '1920x1080',
+            status: status,
+          )..error = status == DownloadStatus.failed ? 'No se puede guardar en la carpeta de descargas' : null,
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+class FakePlayer implements PlayerRepository {
+  @override
+  Future<Either<DownloadFailure, String>> downloadVideo(DownloadRequest request,
+          {required CancelToken cancel, void Function(DownloadProgress progress)? onProgress}) async =>
+      const Left(DownloadFailure(DownloadFailureKind.other, 'x'));
+
+  @override
+  Future<void> discardPartial(String id) async {}
+
+  @override
+  Future<void> discardPartialsExcept(Set<String> ids) async {}
+}
+
+void main() {
+  late NavigationProvider navigation;
+  late SettingsProvider settings;
+
+  setUp(() async {
+    PackageInfo.setMockInitialValues(
+        appName: 'TVMax', packageName: 'x', version: '1.2.0', buildNumber: '3', buildSignature: '');
+    SharedPreferences.setMockInitialValues({'download_path': '/tmp/una/carpeta/con/una/ruta/bastante/larga/TVMax'});
+    final prefs = await SharedPreferences.getInstance();
+    settings = SettingsProvider(sharedPreferences: prefs);
+    await settings.loadSettings();
+    navigation = NavigationProvider(sharedPreferences: prefs);
+
+    await sl.reset();
+    final favorites = FavoritesProvider(dbHelper: DatabaseHelper.instance);
+    sl.registerSingleton(favorites);
+    sl.registerLazySingleton(() => DiagnosticsService());
+    sl.registerFactoryParam<CatalogProvider, ProgramCategory, void>((category, _) => CatalogProvider(
+          category: category,
+          getPrograms: GetPrograms(FakePrograms()),
+          favoritesProvider: favorites,
+          settingsProvider: settings,
+        ));
+  });
+
+  Future<void> openApp(WidgetTester tester, Size size, {double textScale = 1}) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = size;
+    addTearDown(tester.view.reset);
+    // A key per size: starts the app again instead of reusing the last one.
+    await tester.pumpWidget(MultiProvider(
+      key: ValueKey((size, textScale)),
+      providers: [
+        ChangeNotifierProvider.value(value: settings),
+        ChangeNotifierProvider.value(value: sl<FavoritesProvider>()),
+        ChangeNotifierProvider.value(value: navigation),
+        ChangeNotifierProvider(
+          lazy: false,
+          create: (_) => DownloadsProvider(
+              downloadVideo: DownloadVideo(FakePlayer()), settingsProvider: settings, store: FakeStore()),
+        ),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.dark,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: const MainScreen(),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  for (final MapEntry(key: name, value: size) in sizes.entries) {
+    for (final textScale in [1.0, 1.6]) {
+      testWidgets('every tab fits in a $name, text x$textScale', (tester) async {
+        await openApp(tester, size, textScale: textScale);
+        for (final tab in AppTab.values) {
+          navigation.setTab(tab);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(tester.takeException(), isNull, reason: tab.name);
+        }
+        // Settings is long: whatever is below has to fit as well.
+        for (var i = 0; i < 6; i++) {
+          await tester.drag(find.byType(Scrollable).hitTestable().last, const Offset(0, -300), warnIfMissed: false);
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(tester.takeException(), isNull);
+        }
+      });
+    }
+  }
+
+  testWidgets('the bar goes to the side when there is width to spare, keeping the state', (tester) async {
+    await openApp(tester, const Size(390, 844));
+    expect(tester.widget<ReorderableTabBar>(find.byType(ReorderableTabBar)).axis, Axis.horizontal);
+    await tester.enterText(find.byType(TextField), 'rtve');
+    await tester.pump(const Duration(milliseconds: 300));
+
+    tester.view.physicalSize = const Size(1366, 768);
+    await tester.pump();
+    expect(tester.widget<ReorderableTabBar>(find.byType(ReorderableTabBar)).axis, Axis.vertical);
+    expect(find.text('rtve'), findsOneWidget);
+  });
+
+  testWidgets('both providers share a tab, and Ajustes turns one off', (tester) async {
+    await openApp(tester, const Size(1366, 768));
+    expect(find.textContaining('Atresplayer 0'), findsOneWidget);
+    expect(find.textContaining('RTVE 0'), findsOneWidget);
+
+    navigation.setTab(AppTab.settings);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.widgetWithText(SwitchListTile, 'RTVE'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Atresplayer'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(settings.enabledSources, {ContentSource.atresplayer});
+    expect(find.textContaining('al menos un proveedor'), findsOneWidget);
+
+    navigation.setTab(AppTab.programs);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Atresplayer 0'), findsOneWidget);
+    expect(find.textContaining('RTVE 0'), findsNothing);
+  });
+}

@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
-import '../../../../core/presentation/widgets/tv_focus_wrapper.dart';
+import 'package:provider/provider.dart';
+import '../../../../core/entities/content_source.dart';
 import '../../../../core/error/exceptions.dart';
+import '../../../../core/presentation/widgets/tv_focus_wrapper.dart';
+import '../../../../core/utils/logger_service.dart';
 import '../../../../injection_container.dart';
 import '../../../player/presentation/pages/video_player_screen.dart';
+import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../data/live_service.dart';
 
 class LiveScreen extends StatefulWidget {
@@ -13,7 +17,6 @@ class LiveScreen extends StatefulWidget {
 }
 
 class _LiveScreenState extends State<LiveScreen> {
-  final LiveService _service = sl<LiveService>();
   String? _loadingChannelId;
 
   static const _brandColors = {
@@ -28,17 +31,15 @@ class _LiveScreenState extends State<LiveScreen> {
     setState(() => _loadingChannelId = channel.id);
 
     try {
-      final stream = await _service.getStream(channel);
+      final stream = await sl<LiveService>().getStream(channel);
       if (!mounted) return;
-      final title = stream.programTitle == null || stream.programTitle!.isEmpty
-          ? channel.name
-          : '${channel.name} · ${stream.programTitle}';
+      final onAir = stream.programTitle;
       await Navigator.push(
         context,
-        MaterialPageRoute(
+        MaterialPageRoute<void>(
           builder: (_) => VideoPlayerScreen(
             url: stream.url,
-            title: title,
+            title: onAir == null || onAir.isEmpty ? channel.name : '${channel.name} · $onAir',
             episodeId: 'live_${channel.id}',
             isLive: true,
             source: channel.source,
@@ -46,45 +47,46 @@ class _LiveScreenState extends State<LiveScreen> {
         ),
       );
     } catch (e) {
-      print('[LiveScreen] Error opening ${channel.name}: $e');
+      LoggerService().error('[Live] No se pudo abrir ${channel.name}', e);
       if (!mounted) return;
-      final blocked = e is ServerException && (e.statusCode == 403 || e.statusCode == 404);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e is DrmProtectedException
-              ? 'El directo de ${channel.name} es contenido protegido, no disponible.'
-              : blocked
-                  ? 'El directo de ${channel.name} no está disponible (¿fuera de España?).'
-                  : 'No se pudo abrir el directo de ${channel.name}. Inténtalo de nuevo.'),
-        ),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_messageFor(e, channel.name))));
     } finally {
       if (mounted) setState(() => _loadingChannelId = null);
     }
   }
 
+  static String _messageFor(Object error, String channel) => switch (error) {
+        DrmProtectedException() => 'El directo de $channel es contenido protegido, no disponible.',
+        ServerException(statusCode: 403 || 404) => 'El directo de $channel no está disponible (¿fuera de España?).',
+        _ => 'No se pudo abrir el directo de $channel. Inténtalo de nuevo.',
+      };
+
   @override
   Widget build(BuildContext context) {
+    final sources = context.select<SettingsProvider, Set<ContentSource>>((s) => s.enabledSources);
+    final channels = LiveService.channels.where((c) => sources.contains(c.source)).toList();
+
     return Scaffold(
       appBar: AppBar(title: const Text('Directo')),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 32,
-            runSpacing: 32,
-            children: [
-              for (final channel in LiveService.channels)
-                _ChannelCard(
-                  channel: channel,
-                  color: _brandColors[channel.id] ?? Colors.orange,
-                  loading: _loadingChannelId == channel.id,
-                  onTap: () => _open(channel),
-                ),
-            ],
-          ),
+      body: GridView.builder(
+        padding: const EdgeInsets.all(16),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 340,
+          childAspectRatio: 16 / 9,
+          crossAxisSpacing: 16,
+          mainAxisSpacing: 16,
         ),
+        itemCount: channels.length,
+        itemBuilder: (context, index) {
+          final channel = channels[index];
+          return _ChannelCard(
+            key: ValueKey(channel.id),
+            channel: channel,
+            color: _brandColors[channel.id] ?? Colors.orange,
+            loading: _loadingChannelId == channel.id,
+            onTap: () => _open(channel),
+          );
+        },
       ),
     );
   }
@@ -97,6 +99,7 @@ class _ChannelCard extends StatelessWidget {
   final VoidCallback onTap;
 
   const _ChannelCard({
+    super.key,
     required this.channel,
     required this.color,
     required this.loading,
@@ -105,48 +108,49 @@ class _ChannelCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 280,
-      height: 160,
-      child: TvFocusWrapper(
-        onTap: onTap,
-        child: Card(
-          clipBehavior: Clip.antiAlias,
-          margin: EdgeInsets.zero,
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [color, color.withOpacity(0.55)],
-              ),
+    return TvFocusWrapper(
+      onTap: onTap,
+      semanticLabel: '${channel.name}, en directo',
+      child: Card(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [color, Color.lerp(color, Colors.black, 0.45)!],
             ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
             child: Stack(
+              fit: StackFit.expand,
               children: [
                 Center(
-                  child: Text(
-                    channel.name,
-                    style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold),
+                  // Shrinks instead of overflowing on two-column phones.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: loading
+                        ? const CircularProgressIndicator(color: Colors.white)
+                        : Text(
+                            channel.name,
+                            style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold),
+                          ),
                   ),
                 ),
-                Positioned(
-                  left: 12,
-                  bottom: 10,
-                  child: Row(
-                    children: const [
-                      Icon(Icons.circle, size: 10, color: Colors.white),
-                      SizedBox(width: 6),
-                      Text('EN DIRECTO', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                ),
-                if (loading)
-                  const Positioned.fill(
-                    child: ColoredBox(
-                      color: Colors.black54,
-                      child: Center(child: CircularProgressIndicator(color: Colors.orange)),
+                const Align(
+                  alignment: Alignment.bottomLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      children: [
+                        Icon(Icons.circle, size: 9, color: Colors.white),
+                        SizedBox(width: 6),
+                        Text('EN DIRECTO',
+                            style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                      ],
                     ),
                   ),
+                ),
               ],
             ),
           ),

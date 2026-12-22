@@ -1,5 +1,6 @@
 import '../../../../core/entities/content_source.dart';
 import '../../domain/entities/program.dart';
+import '../../domain/entities/program_category.dart';
 
 class ProgramModel extends Program {
   const ProgramModel({
@@ -9,11 +10,11 @@ class ProgramModel extends Program {
     super.imageUrlHorizontal,
     super.imageUrlVertical,
     required super.channel,
-    super.categoryId, // Add this
+    super.categoryId,
     super.source,
   });
 
-  factory ProgramModel.fromJson(Map<String, dynamic> json, {String? categoryId}) { // Added categoryId param
+  factory ProgramModel.fromJson(Map<String, dynamic> json, {String? categoryId}) {
     final image = json['image'] ?? {};
 
     return ProgramModel(
@@ -23,7 +24,7 @@ class ProgramModel extends Program {
       imageUrlHorizontal: image['pathHorizontal']?.endsWith('/') == true ? '${image['pathHorizontal']}default.jpg' : image['pathHorizontal'],
       imageUrlVertical: image['pathVertical']?.endsWith('/') == true ? '${image['pathVertical']}default.jpg' : image['pathVertical'],
       channel: json['mainChannel'] ?? '',
-      categoryId: categoryId, // Pass it down
+      categoryId: categoryId,
     );
   }
 
@@ -31,6 +32,7 @@ class ProgramModel extends Program {
   factory ProgramModel.fromRtveJson(Map<String, dynamic> json) {
     final id = '${json['id'] ?? ''}';
     final channel = json['channel'];
+    final genres = (json['generos'] as List? ?? const []).whereType<Map>().map((g) => '${g['generoInfUid']}');
     final hasPoster = (json['imgPoster'] as String?)?.isNotEmpty ?? false;
     return ProgramModel(
       id: id,
@@ -40,6 +42,7 @@ class ProgramModel extends Program {
       imageUrlHorizontal: 'https://img.rtve.es/p/$id?imgProgApi=imgPortada&w=400',
       imageUrlVertical: hasPoster ? 'https://img.rtve.es/p/$id?imgProgApi=imgPoster&w=400' : json['thumbnail'],
       channel: (channel is Map ? channel['title'] as String? : null) ?? 'RTVE',
+      categoryId: ProgramCategory.fromRtveGenres(genres).idFor(ContentSource.rtve),
       source: ContentSource.rtve,
     );
   }
@@ -53,6 +56,7 @@ class ProgramModel extends Program {
       imageUrlHorizontal: row['imageUrlHorizontal'] as String?,
       imageUrlVertical: row['imageUrlVertical'] as String?,
       channel: row['channel'] as String? ?? '',
+      categoryId: row['categoryId'] as String?,
       source: ContentSource.fromName(row['source'] as String?),
     );
   }
@@ -66,6 +70,7 @@ class ProgramModel extends Program {
       'imageUrlVertical': imageUrlVertical,
       'channel': channel,
       'source': source.name,
+      'categoryId': categoryId,
     };
   }
 }

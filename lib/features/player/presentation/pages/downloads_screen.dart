@@ -1,9 +1,15 @@
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cached_network_image/cached_network_image.dart' hide DownloadProgress;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import '../providers/downloads_provider.dart';
+import '../../../../core/presentation/layout.dart';
+import '../../../../core/presentation/theme/app_theme.dart';
+import '../../../../core/presentation/widgets/adaptive_sheet.dart';
+import '../../../../core/presentation/widgets/status_view.dart';
+import '../../../../core/presentation/widgets/tv_focus_wrapper.dart';
 import '../../domain/entities/download_item.dart';
+import '../../domain/entities/download_task.dart';
+import '../providers/downloads_provider.dart';
 import '../widgets/download_actions.dart';
 
 class DownloadsScreen extends StatelessWidget {
@@ -11,51 +17,142 @@ class DownloadsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<DownloadsProvider>();
+    final pending = provider.downloads.where((d) => d.isActive || d.canRetry).toList();
+    final finished = provider.downloads.where((d) => !d.isActive && !d.canRetry).toList();
+    final stopped = pending.where((d) => d.canRetry).toList();
+    final size = finished.fold(0, (sum, d) => sum + (d.fileSize ?? 0));
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Descargas'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Comprobar ficheros',
-            onPressed: () => context.read<DownloadsProvider>().refresh(),
-          ),
+          IconButton(icon: const Icon(Icons.refresh), tooltip: 'Comprobar ficheros', onPressed: provider.refresh),
+          const SizedBox(width: 8),
         ],
       ),
-      body: Consumer<DownloadsProvider>(
-        builder: (context, provider, child) {
-          if (provider.downloads.isEmpty) {
-            return const Center(child: Text('No hay descargas.'));
-          }
+      body: provider.downloads.isEmpty
+          ? const StatusView(
+              icon: Icons.download_outlined,
+              title: 'No hay descargas',
+              message: 'Abre un episodio y elige «Descargar» para verlo sin conexión.',
+            )
+          : ContentWidth(
+              maxWidth: 960,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                children: [
+                  if (pending.isNotEmpty) ...[
+                    _Header(
+                      'En curso',
+                      trailing: stopped.length < 2
+                          ? null
+                          : TextButton.icon(
+                              onPressed: () {
+                                for (final item in stopped.reversed) {
+                                  provider.retryDownload(item.id);
+                                }
+                              },
+                              icon: const Icon(Icons.play_arrow),
+                              label: const Text('Reanudar todo'),
+                            ),
+                    ),
+                    for (final item in pending) _DownloadCard(item, autofocus: item == pending.first),
+                  ],
+                  if (finished.isNotEmpty) ...[
+                    _Header('En el dispositivo', trailing: size > 0 ? Text(formatFileSize(size)) : null),
+                    for (final item in finished)
+                      _DownloadCard(item, autofocus: pending.isEmpty && item == finished.first),
+                  ],
+                ],
+              ),
+            ),
+    );
+  }
+}
 
-          return ListView.builder(
-            itemCount: provider.downloads.length,
-            itemBuilder: (context, index) {
-              final item = provider.downloads[index];
-              return ListTile(
-                autofocus: index == 0,
-                leading: _buildThumbnail(item),
-                title: Text(item.episodeTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-                subtitle: Text(
-                  [
-                    if (item.programTitle != null) item.programTitle!,
-                    _getStatusText(item),
-                  ].join('\n'),
-                  style: TextStyle(color: _statusColor(item.status)),
+class _Header extends StatelessWidget {
+  final String title;
+  final Widget? trailing;
+
+  const _Header(this.title, {this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+      // Goes to a second line when both don't fit.
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        children: [Text(title, style: theme.titleMedium), ?trailing],
+      ),
+    );
+  }
+}
+
+class _DownloadCard extends StatelessWidget {
+  final DownloadItem item;
+  final bool autofocus;
+
+  _DownloadCard(this.item, {required this.autofocus}) : super(key: ValueKey(item.id));
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.read<DownloadsProvider>();
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TvFocusWrapper(
+        autofocus: autofocus,
+        scaleFactor: 1.01,
+        onTap: () => _onTap(context, provider),
+        onLongPress: () => _showOptions(context, provider),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(width: 104, height: 60, child: _thumbnail()),
                 ),
-                isThreeLine: item.programTitle != null,
-                onTap: () => _onTap(context, item, provider),
-                onLongPress: () => _showOptions(context, item, provider),
-                trailing: _buildTrailing(context, item, provider),
-              );
-            },
-          );
-        },
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.episodeTitle,
+                          maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
+                      if (item.programTitle != null)
+                        Text(item.programTitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
+                      const SizedBox(height: 4),
+                      if (item.status == DownloadStatus.downloading)
+                        ValueListenableBuilder(
+                          valueListenable: provider.progressOf(item.id),
+                          builder: (_, progress, _) => _Progress(progress, muted),
+                        )
+                      else
+                        Text(_statusText(item), style: muted?.copyWith(color: _statusColor(item.status))),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                // On TV the D-pad stays on the row: OK and long press open the actions.
+                ExcludeFocus(child: _button(context, provider)),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
 
-  void _onTap(BuildContext context, DownloadItem item, DownloadsProvider provider) {
+  void _onTap(BuildContext context, DownloadsProvider provider) {
     switch (item.status) {
       case DownloadStatus.completed:
         playDownloadedFile(context, provider, item);
@@ -65,158 +162,133 @@ class DownloadsScreen extends StatelessWidget {
       case DownloadStatus.missing:
       case DownloadStatus.queued:
       case DownloadStatus.downloading:
-        _showOptions(context, item, provider);
+        _showOptions(context, provider);
     }
   }
 
   /// Every action for an entry; on TV this is the way to reach "Borrar".
-  void _showOptions(BuildContext context, DownloadItem item, DownloadsProvider provider) {
-    showDialog(
-      context: context,
-      builder: (dialogContext) {
-        void run(VoidCallback action) {
-          Navigator.pop(dialogContext);
-          action();
-        }
+  void _showOptions(BuildContext context, DownloadsProvider provider) {
+    final actions = <(String, IconData, VoidCallback)>[
+      if (item.status == DownloadStatus.completed)
+        ('Reproducir', Icons.play_arrow, () => playDownloadedFile(context, provider, item)),
+      if (item.canRetry) ('Reanudar', Icons.play_arrow, () => provider.retryDownload(item.id)),
+      if (item.isActive) ('Cancelar descarga', Icons.close, () => provider.cancelDownload(item.id)),
+      if (item.status == DownloadStatus.missing)
+        ('Quitar de la lista', Icons.playlist_remove, () => provider.removeFromList(item.id)),
+      if (item.status == DownloadStatus.completed || item.canRetry)
+        ('Borrar', Icons.delete_outline, () => confirmDeleteDownload(context, provider, item)),
+    ];
 
-        return AlertDialog(
-          title: Text(item.episodeTitle),
-          content: Text(_getStatusText(item)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cerrar'),
+    showAdaptiveSheet<void>(
+      context,
+      maxWidth: 460,
+      builder: (sheet) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 16, 8, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(item.episodeTitle, style: Theme.of(sheet).textTheme.titleMedium),
+              subtitle: Text([_statusText(item), if (item.filePath != null) item.filePath!].join('\n')),
             ),
-            if (item.status == DownloadStatus.completed)
-              ElevatedButton(
-                autofocus: true,
-                onPressed: () => run(() => playDownloadedFile(context, provider, item)),
-                child: const Text('Reproducir'),
-              ),
-            if (item.canRetry)
-              ElevatedButton(
-                autofocus: true,
-                onPressed: () => run(() => provider.retryDownload(item.id)),
-                child: const Text('Reintentar'),
-              ),
-            if (item.isActive)
-              TextButton(
-                onPressed: () => run(() => provider.cancelDownload(item.id)),
-                child: const Text('Cancelar descarga'),
-              ),
-            if (item.status == DownloadStatus.missing)
-              ElevatedButton(
-                autofocus: true,
-                onPressed: () => run(() => provider.removeFromList(item.id)),
-                child: const Text('Quitar de la lista'),
-              ),
-            if (item.status == DownloadStatus.completed || item.canRetry)
-              TextButton(
-                onPressed: () => run(() => confirmDeleteDownload(context, provider, item)),
-                style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
-                child: const Text('Borrar'),
+            for (final (index, (label, icon, action)) in actions.indexed)
+              ListTile(
+                autofocus: index == 0,
+                leading: Icon(icon),
+                title: Text(label),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  action();
+                },
               ),
           ],
-        );
-      },
+        ),
+      ),
     );
   }
 
-  Widget _buildThumbnail(DownloadItem item) {
+  Widget _thumbnail() {
+    const fallback = ColoredBox(color: AppColors.surfaceHigh, child: Icon(Icons.movie_outlined, color: Colors.white38));
     final image = item.imageUrl;
-    return SizedBox(
-      width: 100,
-      height: 56,
-      child: image == null
-          ? const Icon(Icons.movie)
-          : CachedNetworkImage(
-              imageUrl: image,
-              fit: BoxFit.cover,
-              memCacheWidth: 300,
-              placeholder: (context, url) => Container(color: Colors.grey),
-              errorWidget: (context, url, err) => const Icon(Icons.movie),
-            ),
+    if (image == null || image.isEmpty) return fallback;
+    return CachedNetworkImage(
+      imageUrl: image,
+      fit: BoxFit.cover,
+      memCacheWidth: 300,
+      placeholder: (_, _) => const ColoredBox(color: AppColors.surfaceHigh),
+      errorWidget: (_, _, _) => fallback,
     );
   }
 
-  Widget? _buildTrailing(BuildContext context, DownloadItem item, DownloadsProvider provider) {
-    // ExcludeFocus: on TV the D-pad stays on the row and OK / long-press open the actions.
-    switch (item.status) {
-      case DownloadStatus.queued:
-      case DownloadStatus.downloading:
-        return ExcludeFocus(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.close, color: Colors.red),
-                tooltip: 'Cancelar',
-                onPressed: () => provider.cancelDownload(item.id),
-              ),
-              const SizedBox(width: 8),
-              const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-            ],
+  Widget _button(BuildContext context, DownloadsProvider provider) => switch (item.status) {
+        DownloadStatus.queued || DownloadStatus.downloading => IconButton(
+            icon: const Icon(Icons.close),
+            tooltip: 'Cancelar',
+            onPressed: () => provider.cancelDownload(item.id),
           ),
-        );
-      case DownloadStatus.failed:
-      case DownloadStatus.interrupted:
-        return ExcludeFocus(
-          child: IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.orange),
-            tooltip: 'Reintentar',
+        DownloadStatus.failed || DownloadStatus.interrupted => IconButton(
+            icon: const Icon(Icons.play_arrow, color: AppColors.accent),
+            tooltip: 'Reanudar',
             onPressed: () => provider.retryDownload(item.id),
           ),
-        );
-      case DownloadStatus.completed:
-        return ExcludeFocus(
-          child: IconButton(
+        DownloadStatus.completed => IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: 'Borrar',
             onPressed: () => confirmDeleteDownload(context, provider, item),
           ),
-        );
-      case DownloadStatus.missing:
-        return ExcludeFocus(
-          child: IconButton(
+        DownloadStatus.missing => IconButton(
             icon: const Icon(Icons.playlist_remove),
             tooltip: 'Quitar de la lista',
             onPressed: () => provider.removeFromList(item.id),
           ),
-        );
-    }
-  }
+      };
 
-  Color? _statusColor(DownloadStatus status) {
-    switch (status) {
-      case DownloadStatus.missing:
-      case DownloadStatus.failed:
-        return Colors.redAccent;
-      case DownloadStatus.interrupted:
-        return Colors.orange;
-      default:
-        return null;
-    }
-  }
+  static Color? _statusColor(DownloadStatus status) => switch (status) {
+        DownloadStatus.missing || DownloadStatus.failed => const Color(0xFFFF8A80),
+        DownloadStatus.interrupted => AppColors.accent,
+        _ => null,
+      };
 
-  String _getStatusText(DownloadItem item) {
-    switch (item.status) {
-      case DownloadStatus.queued:
-        return 'En cola...';
-      case DownloadStatus.downloading:
-        return 'Descargando...';
-      case DownloadStatus.completed:
-        final date = item.completedAt ?? item.createdAt;
-        final size = item.fileSize;
-        return [
-          'Descargado el ${DateFormat('dd/MM/yyyy').format(date)}',
-          if (size != null) formatFileSize(size),
-        ].join(' · ');
-      case DownloadStatus.failed:
-        return 'Error al descargar';
-      case DownloadStatus.interrupted:
-        return 'Interrumpida al cerrar la app';
-      case DownloadStatus.missing:
-        return 'Borrado del disco';
-    }
+  static String _statusText(DownloadItem item) => switch (item.status) {
+        DownloadStatus.queued => 'En cola',
+        DownloadStatus.downloading => 'Descargando',
+        DownloadStatus.completed => [
+            DateFormat('dd/MM/yyyy').format(item.completedAt ?? item.createdAt),
+            if (item.fileSize != null) formatFileSize(item.fileSize!),
+            if (item.quality != 'Auto') '${item.quality.split('x').last}p',
+          ].join(' · '),
+        DownloadStatus.failed => item.error ?? 'Error al descargar',
+        DownloadStatus.interrupted => 'Se interrumpió al cerrar la app. Toca para continuar',
+        DownloadStatus.missing => 'El fichero ya no está en el dispositivo',
+      };
+}
+
+class _Progress extends StatelessWidget {
+  final DownloadProgress progress;
+  final TextStyle? style;
+
+  const _Progress(this.progress, this.style);
+
+  @override
+  Widget build(BuildContext context) {
+    final fraction = progress.fraction;
+    final text = progress.finishing
+        ? 'Preparando el vídeo…'
+        : [
+            if (fraction != null) '${(fraction * 100).floor()} %',
+            if (progress.bytes > 0) formatFileSize(progress.bytes),
+            if (progress.bytesPerSecond > 0) '${formatFileSize(progress.bytesPerSecond.round())}/s',
+          ].join(' · ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: LinearProgressIndicator(value: progress.finishing ? null : fraction, minHeight: 5),
+        ),
+        const SizedBox(height: 4),
+        Text(text.isEmpty ? 'Conectando…' : text, style: style),
+      ],
+    );
   }
 }

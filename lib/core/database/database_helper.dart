@@ -2,22 +2,25 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite_common/sqlite_api.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
 
-  static Database? _database;
+  /// Bump it together with a new step in [onUpgrade].
+  static const schemaVersion = 6;
+
+  static Future<Database>? _database;
 
   DatabaseHelper._init();
 
-  Future<Database> get database async {
-    if (_database != null) return _database!;
-
-    _database = await _initDB('atresplayer.db');
-    return _database!;
-  }
+  /// The open database. The future itself is kept, so screens asking for it at
+  /// the same time on start-up don't open it twice.
+  Future<Database> get database =>
+      _database ??= _initDB('atresplayer.db').onError<Object>((error, stack) {
+        _database = null; // Let the next caller try again.
+        Error.throwWithStackTrace(error, stack);
+      });
 
   Future<Database> _initDB(String filePath) async {
     if (Platform.isWindows || Platform.isLinux) {
@@ -30,7 +33,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path, 
-      version: 5,
+      version: schemaVersion,
       onCreate: createDB,
       onUpgrade: onUpgrade,
     );
@@ -51,7 +54,8 @@ CREATE TABLE programs (
   imageUrlHorizontal $textNullable,
   imageUrlVertical $textNullable,
   channel $textType,
-  source $textNullable
+  source $textNullable,
+  categoryId $textNullable
   )
 ''');
 
@@ -100,6 +104,11 @@ CREATE TABLE episodes (
       // Downloads used to live only in memory and were lost when the app closed.
       await _createDownloadsTable(db);
     }
+    if (oldVersion < 6) {
+      // The offline catalog is split by section, and failed downloads say why.
+      await _addColumnIfMissing(db, 'programs', 'categoryId', 'TEXT');
+      await _addColumnIfMissing(db, 'downloads', 'error', 'TEXT');
+    }
   }
 
   static Future<void> _addColumnIfMissing(Database db, String table, String column, String type) async {
@@ -144,13 +153,15 @@ CREATE TABLE downloads (
   status TEXT NOT NULL,
   filePath TEXT,
   createdAt INTEGER NOT NULL,
-  completedAt INTEGER
+  completedAt INTEGER,
+  error TEXT
   )
 ''');
   }
 
   Future<void> close() async {
-    final db = await instance.database;
-    db.close();
+    final db = await _database;
+    _database = null;
+    await db?.close();
   }
 }

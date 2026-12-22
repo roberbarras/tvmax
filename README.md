@@ -1,4 +1,4 @@
-# TVMax (Cliente No Oficial Atresplayer)
+# TVMax (Cliente No Oficial de Atresplayer y RTVE)
 
 ![Flutter](https://img.shields.io/badge/Flutter-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white)
@@ -15,7 +15,7 @@ Este proyecto tiene como objetivo principal el aprendizaje de:
 *   Arquitectura Limpia (Clean Architecture).
 *   Consumo y gestión de APIs REST complejas.
 *   Manejo avanzado de Streams y descargas en segundo plano.
-*   Integración nativa (FFI) con reproductores de vídeo (VLC/MediaKit).
+*   Integración nativa (FFI) con reproductores de vídeo (MediaKit).
 
 Diseñada para ser rápida, privada y funcional, ofreciendo una experiencia fluida sin coste adicional, utilizando tu propia cuenta o contenido gratuito.
 
@@ -50,14 +50,20 @@ Elige la versión adecuada para tu dispositivo:
 *   **Rendimiento Optimizado**:
     *   **Modo Eco**: Detecta automáticamente equipos con recursos limitados y ajusta la carga gráfica.
     *   **Gestión de Memoria**: Carga de imágenes optimizada para reducir el consumo de RAM.
-*   **Descargas Inteligentes**:
-    *   **Watchdog**: Sistema de recuperación automática de descargas interrumpidas o fallidas por inestabilidad de red.
+*   **Todo en un mismo sitio**:
+    *   Atresplayer y RTVE mezclados en Programas, Noticias, Series y Documentales, con un buscador para todo el catálogo. Cada proveedor se puede activar o desactivar en Ajustes.
+    *   El contenido de RTVE no necesita cuenta. El que tiene DRM se muestra como protegido y nunca se reproduce.
+    *   Directos de Antena 3, laSexta, 24h y Clan.
+*   **Se adapta a la pantalla**: móvil (vertical y horizontal), tableta, televisión con mando y escritorio.
+*   **Descargas Fiables**:
+    *   **Reanudación**: si se corta la red o se cierra la app, la descarga continúa por donde iba, y ningún fragmento se salta.
+    *   **Cola**: dos descargas a la vez, con progreso y velocidad. En Android siguen con la app en segundo plano.
     *   **Portabilidad**: Los vídeos se descargan en formato .mp4 estándar.
 *   **Reproductor Híbrido**:
     *   Soporte para subtítulos y selección de calidad manual o automática.
     *   **Fallback Automático (Linux)**: Cambio automático a renderizado por software en caso de fallo de drivers gráficos.
-*   **RTVE**:
-    *   Catálogo de televisión de RTVE y directos de 24h y Clan, sin cuenta. El contenido con DRM se muestra como protegido y nunca se reproduce.
+*   **Diagnóstico**:
+    *   Registro opcional de lo que hace la app, que se puede guardar en un fichero o compartir desde Ajustes. No contiene cookies ni enlaces privados.
 *   **Gestión de Sesión**:
     *   Posibilidad de utilizar cuenta propia (Free o Premium) mediante inyección de cookie de sesión.
 
@@ -105,8 +111,7 @@ Para acceder a contenido restringido, es necesario configurar la Cookie de Sesi�
 2.  Inicia sesión con tus credenciales.
 3.  Abre las Herramientas de Desarrollador (F12) y localiza la petición principal en la pestaña **Red**.
 4.  Copia el valor del encabezado `Cookie`.
-5.  En TVMax, ve a **Ajustes** y pega el valor en el campo correspondiente.
-6.  Guarda y reinicia la aplicación.
+5.  En TVMax, ve a **Ajustes > Cuenta de Atresplayer**, pega el valor y guárdalo.
 
 ### 2. Reproducción
 *   **Calidad:** Icono HQ para selección manual (1080p, 720p, etc).
@@ -114,7 +119,10 @@ Para acceder a contenido restringido, es necesario configurar la Cookie de Sesi�
 
 ### 3. Descargas
 *   Utiliza el botón de descarga en la ficha del episodio.
-*   El sistema gestionará la descarga en segundo plano y recuperará errores automáticamente.
+*   La descarga sigue en segundo plano y se reintenta sola si falla la red.
+
+### 4. Si algo falla
+*   En **Ajustes > Diagnóstico**, comparte el registro o guárdalo en un fichero para adjuntarlo al informar del problema.
 
 Para más detalles, consulta la **[Guía de Usuario (USER_GUIDE.md)](USER_GUIDE.md)**.
 

@@ -41,6 +41,7 @@ void main() {
   test('v4 -> v5 adds the downloads table', () async {
     final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
         options: OpenDatabaseOptions(version: 4, singleInstance: false, onCreate: (db, _) async {
+      await db.execute('CREATE TABLE programs (id TEXT PRIMARY KEY, title TEXT NOT NULL, source TEXT)');
       await db.execute('CREATE TABLE favorites (id TEXT PRIMARY KEY, title TEXT NOT NULL, imageUrl TEXT, '
           'channel TEXT NOT NULL, addedAt INTEGER, categoryId TEXT, source TEXT)');
     }));
@@ -52,9 +53,25 @@ void main() {
     await db.close();
   });
 
-  test('a fresh v5 database matches an upgraded one', () async {
+  test('v5 -> v6 adds the section of programs and the reason of failed downloads', () async {
+    final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
+        options: OpenDatabaseOptions(version: 5, singleInstance: false, onCreate: (db, _) async {
+      await db.execute('CREATE TABLE programs (id TEXT PRIMARY KEY, title TEXT NOT NULL)');
+      await db.execute('CREATE TABLE downloads (id TEXT PRIMARY KEY, title TEXT NOT NULL)');
+      await db.insert('downloads', {'id': 'd1', 'title': 'El Hormiguero'});
+    }));
+
+    await DatabaseHelper.onUpgrade(db, 5, 6);
+
+    expect(await columns(db, 'programs'), contains('categoryId'));
+    expect(await columns(db, 'downloads'), contains('error'));
+    expect((await db.query('downloads')).single['title'], 'El Hormiguero');
+    await db.close();
+  });
+
+  test('a fresh database matches an upgraded one', () async {
     final fresh = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
-        options: OpenDatabaseOptions(version: 5, onCreate: DatabaseHelper.createDB, singleInstance: false));
+        options: OpenDatabaseOptions(version: DatabaseHelper.schemaVersion, onCreate: DatabaseHelper.createDB, singleInstance: false));
     final upgraded = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
         options: OpenDatabaseOptions(version: 1, singleInstance: false, onCreate: (db, _) async {
       await db.execute('CREATE TABLE programs (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL, '
@@ -62,7 +79,7 @@ void main() {
       await db.execute('CREATE TABLE episodes (id TEXT PRIMARY KEY, contentId TEXT NOT NULL, title TEXT NOT NULL, '
           'description TEXT NOT NULL, imageUrl TEXT, duration TEXT, publishDate INTEGER, formatId TEXT NOT NULL)');
     }));
-    await DatabaseHelper.onUpgrade(upgraded, 1, 5);
+    await DatabaseHelper.onUpgrade(upgraded, 1, DatabaseHelper.schemaVersion);
 
     for (final table in ['programs', 'episodes', 'favorites', 'downloads']) {
       expect(await columns(upgraded, table), await columns(fresh, table), reason: table);

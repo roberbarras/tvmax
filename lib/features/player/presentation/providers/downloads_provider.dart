@@ -1,123 +1,100 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
-import '../../domain/usecases/download_video.dart';
-import '../../domain/entities/download_item.dart';
-import '../../data/download_paths.dart';
-import '../../data/datasources/downloads_local_data_source.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:tvflix/core/utils/ffmpeg_shim.dart';
-import '../../../../core/entities/content_source.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../core/utils/constants.dart';
+import '../../../../core/utils/logger_service.dart';
 import '../../../../core/utils/m3u8_parser.dart';
 import '../../../episodes/domain/entities/episode.dart';
 import '../../../episodes/domain/usecases/get_streaming_url.dart';
-
 import '../../../settings/presentation/providers/settings_provider.dart';
+import '../../data/datasources/downloads_local_data_source.dart';
+import '../../data/download/download_notifications.dart';
+import '../../data/download_paths.dart';
+import '../../domain/entities/download_item.dart';
+import '../../domain/entities/download_task.dart';
+import '../../domain/usecases/download_video.dart';
 
-/// Downloads list, kept in the database so it survives app restarts.
+/// Downloads list and queue. The list is kept in the database so it survives
+/// app restarts.
 ///
 /// Finished downloads are checked against the disk ([refresh]): a deleted file
 /// shows as [DownloadStatus.missing], and episodes whose file is there are
 /// played from it instead of the network.
 class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
-  final DownloadVideo downloadVideoUseCase;
+  final DownloadVideo downloadVideo;
   final SettingsProvider settingsProvider;
   final DownloadsLocalDataSource store;
-  /// Gets a fresh stream URL to retry an interrupted download (stored URLs expire).
+
+  /// Gets a fresh stream URL to continue a download (stored URLs expire).
   final GetStreamingUrl? getStreamingUrl;
 
+  /// Null in tests.
+  final DownloadNotifications? notifications;
+
+  /// Wait before trying again a download the network cut.
+  final Duration retryDelay;
+
   DownloadsProvider({
-    required this.downloadVideoUseCase, 
+    required this.downloadVideo,
     required this.settingsProvider,
     required this.store,
     this.getStreamingUrl,
-    bool enableNotifications = true,
-  }) : _notificationsEnabled = enableNotifications {
-    if (enableNotifications) _initNotifications();
+    this.notifications,
+    this.retryDelay = const Duration(seconds: 10),
+  }) {
     WidgetsBinding.instance.addObserver(this);
-    ready = load();
+    ready = _load();
   }
+
+  /// How many run at once; the rest wait in the queue.
+  static const maxSimultaneous = 2;
+
+  /// Attempts per download, each one resuming the previous one.
+  static const maxAttempts = 5;
 
   /// Completes once the saved downloads have been loaded and checked on disk.
   late final Future<void> ready;
 
   /// Newest first.
-  List<DownloadItem> downloads = [];
+  final List<DownloadItem> downloads = [];
+
+  /// Downloads being run, by episode id.
+  final Map<String, _Running> _running = {};
+
+  final Map<String, ValueNotifier<DownloadProgress>> _progress = {};
 
   /// Media files in the download folder, by name without extension. Used to
   /// recognise files downloaded before the list was saved.
   Map<String, String> _folderFiles = {};
 
   bool _disposed = false;
-  final bool _notificationsEnabled;
 
-  // Stream for errors
   final _errorController = StreamController<String>.broadcast();
+
+  /// Failed downloads, as text for the user.
   Stream<String> get errorStream => _errorController.stream;
 
-  final FlutterLocalNotificationsPlugin _notificationsPlugin = FlutterLocalNotificationsPlugin();
+  bool get hasActiveDownloads => downloads.any((d) => d.isActive);
 
-  Future<void> _initNotifications() async {
-    try {
-      // Android
-      const androidSettings = AndroidInitializationSettings('@drawable/ic_stat_tvmax');
-      
-      // Linux
-      final linuxSettings = LinuxInitializationSettings(
-        defaultActionName: 'Open',
-        defaultIcon: AssetsLinuxIcon('icons/app_icon.png'),
-      );
-      
-      // macOS / iOS
-      const darwinSettings = DarwinInitializationSettings();
+  int get activeCount => downloads.where((d) => d.isActive).length;
 
-      final settings = InitializationSettings(
-        android: androidSettings,
-        linux: linuxSettings,
-        iOS: darwinSettings,
-        macOS: darwinSettings,
-      );
-      
-      await _notificationsPlugin.initialize(
-         settings: settings,
-         onDidReceiveNotificationResponse: (details) {
-            // Handle click
-         },
-      );
-      
-      // Request permissions for Android 13+
-      if (Platform.isAndroid) {
-        await _notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
-      }
-    } catch (e) {
-      print('Notification Init Error: $e');
-    }
-  }
+  /// Progress of a running download. Apart from [notifyListeners] because it
+  /// changes twice per second and most screens don't show it.
+  ValueListenable<DownloadProgress> progressOf(String id) => _progressNotifier(id);
 
-  Future<void> _showNotification(int id, String title, String body) async {
-    if (!_notificationsEnabled) return;
-    const androidDetails = AndroidNotificationDetails(
-      'downloads_channel',
-      'Descargas',
-      channelDescription: 'Notificaciones de estado de descargas',
-      importance: Importance.high,
-      priority: Priority.high,
-    );
-    const details = NotificationDetails(android: androidDetails);
-    try {
-      await _notificationsPlugin.show(id: id, title: title, body: body, notificationDetails: details);
-    } catch (e) {
-      print('Notification Error: $e');
-    }
-  }
+  ValueNotifier<DownloadProgress> _progressNotifier(String id) =>
+      _progress.putIfAbsent(id, () => ValueNotifier(const DownloadProgress()));
 
   @override
   void dispose() {
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
+    for (final running in _running.values) {
+      running.cancel.cancel();
+    }
     _errorController.close();
     super.dispose();
   }
@@ -137,33 +114,36 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Loading and checking the disk
   // ---------------------------------------------------------------------------
 
-  Future<void> load() async {
+  Future<void> _load() async {
     try {
-      final saved = await store.getAll();
-      for (final item in saved) {
+      for (final item in await store.getAll()) {
         // Still "downloading" in the database: the app was closed halfway.
         if (item.isActive) {
           item.status = DownloadStatus.interrupted;
           await store.save(item);
         }
-        if (!downloads.any((d) => d.id == item.id)) downloads.add(item);
+        if (downloadFor(item.id) == null) downloads.add(item);
       }
       _sort();
-    } catch (e) {
-      print('[Downloads] Could not load saved downloads: $e');
+      await downloadVideo.discardPartialsExcept({
+        for (final d in downloads)
+          if (d.status != DownloadStatus.completed) d.id,
+      });
+    } catch (e, stack) {
+      LoggerService().error('[Downloads] No se pudo cargar la lista', e, stack);
     }
     await refresh();
   }
 
   /// Re-checks which finished downloads are still on disk.
   Future<void> refresh() async {
-    for (final item in downloads) {
-      if (item.status == DownloadStatus.completed || item.status == DownloadStatus.missing) {
-        final path = item.filePath;
-        final exists = path != null && await File(path).exists();
-        item.status = exists ? DownloadStatus.completed : DownloadStatus.missing;
-        item.fileSize = exists ? await File(path).length() : null;
-      }
+    for (final item in List.of(downloads)) {
+      if (item.status != DownloadStatus.completed && item.status != DownloadStatus.missing) continue;
+      final path = item.filePath;
+      final stat = path == null ? null : await File(path).stat();
+      final exists = stat != null && stat.type != FileSystemEntityType.notFound;
+      item.status = exists ? DownloadStatus.completed : DownloadStatus.missing;
+      item.fileSize = exists ? stat.size : null;
     }
     _folderFiles = await _listFolder();
     notifyListeners();
@@ -180,7 +160,7 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
     } catch (e) {
-      print('[Downloads] Could not list the download folder: $e');
+      LoggerService().warning('[Downloads] No se pudo leer la carpeta de descargas: $e');
     }
     return files;
   }
@@ -213,8 +193,7 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (downloads.any((d) => d.programId == programId && d.status == DownloadStatus.completed)) {
       return true;
     }
-    final prefix = DownloadPaths.programFilePrefix(programTitle);
-    return prefix.isNotEmpty && _folderFiles.keys.any((name) => name.startsWith(prefix));
+    return _folderFiles.keys.any((name) => DownloadPaths.isFileOfProgram(name, programTitle));
   }
 
   /// Adds to the list the episodes of this program whose file is in the
@@ -235,12 +214,11 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
       matches.putIfAbsent(path, () => []).add(episode);
     }
     var changed = false;
-    for (final entry in matches.entries) {
+    for (final MapEntry(key: path, value: candidates) in matches.entries) {
       // Programs repeat episode titles (a guest who comes back): the name
       // alone can't tell which episode the file is, so leave it alone.
-      if (entry.value.length != 1) continue;
-      final episode = entry.value.single;
-      final path = entry.key;
+      if (candidates.length != 1) continue;
+      final episode = candidates.single;
       final stat = await File(path).stat();
       final item = DownloadItem(
         id: episode.id,
@@ -254,7 +232,6 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
         quality: DownloadPaths.qualityFromFileName(path),
         createdAt: stat.modified,
         status: DownloadStatus.completed,
-        progress: 1.0,
         filePath: path,
         completedAt: stat.modified,
       )..fileSize = stat.size;
@@ -272,60 +249,185 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Actions
   // ---------------------------------------------------------------------------
 
-  void addDownload(
-    String id,
-    String title,
-    String url, {
-    String? audioUrl,
-    String? episodeTitle,
-    String? programId,
-    String? programTitle,
-    ContentSource source = ContentSource.atresplayer,
-    String? imageUrl,
-    String quality = 'Auto',
-  }) {
-    final existing = downloadFor(id);
-    if (existing != null && (existing.isActive || existing.status == DownloadStatus.completed)) {
-      return; 
-    }
-    
-    // Replace a failed, interrupted or deleted-from-disk entry
-    downloads.removeWhere((d) => d.id == id);
+  /// Adds [item] to the queue. Does nothing if it is already downloaded or on
+  /// its way; replaces a failed, interrupted or deleted-from-disk entry.
+  Future<void> addDownload(DownloadItem item) async {
+    final previous = downloadFor(item.id);
+    if (previous != null && (previous.isActive || previous.status == DownloadStatus.completed)) return;
 
-    final item = DownloadItem(
-      id: id,
-      title: title,
-      url: url,
-      audioUrl: audioUrl,
-      episodeTitle: episodeTitle,
-      programId: programId,
-      programTitle: programTitle,
-      source: source,
-      imageUrl: imageUrl,
-      quality: quality,
-      status: DownloadStatus.queued,
-    );
-    downloads.insert(0, item);
+    item.status = DownloadStatus.queued;
+    downloads
+      ..removeWhere((d) => d.id == item.id)
+      ..insert(0, item);
     notifyListeners();
-    _replaceAndStart(existing, item);
+    // The app may have been closed while writing the file of that attempt.
+    if (previous?.filePath case final leftover?) await DownloadPaths.deleteWithLeftovers(leftover);
+    await _save(item);
+    _startNext();
   }
 
-  Future<void> _replaceAndStart(DownloadItem? previous, DownloadItem item) async {
-    // A failed or interrupted attempt leaves a partial file behind.
-    final leftover = previous?.filePath;
-    if (leftover != null && previous!.status != DownloadStatus.missing) {
-      await DownloadPaths.deleteWithLeftovers(leftover);
-    }
-    await _startDownload(item);
-  }
-
+  /// Continues a failed or interrupted download where it was.
   Future<void> retryDownload(String id) async {
     final item = downloadFor(id);
     if (item == null || !item.canRetry) return;
-    item.status = DownloadStatus.queued;
+    item
+      ..status = DownloadStatus.queued
+      ..error = null
+      ..needsFreshUrl = true;
     notifyListeners();
-    await _refreshUrls(item);
-    _startDownload(item);
+    await _save(item);
+    _startNext();
+  }
+
+  /// Stops a download and removes it from the list.
+  Future<void> cancelDownload(String id) async {
+    final item = downloadFor(id);
+    if (item == null || !item.isActive) return;
+    final running = _running[id];
+    if (running != null) {
+      running.cancel.cancel();
+      await running.finished.future;
+    }
+    await deleteDownload(id);
+  }
+
+  /// Deletes the file (if it is still there) and removes the entry.
+  Future<void> deleteDownload(String id) async {
+    final item = downloadFor(id);
+    if (item == null) return;
+    if (_running.containsKey(id)) return cancelDownload(id);
+    final path = item.filePath;
+    if (path != null) {
+      await DownloadPaths.deleteWithLeftovers(path);
+      _folderFiles.remove(p.basenameWithoutExtension(path));
+    }
+    await removeFromList(id);
+  }
+
+  /// Removes the entry and leaves the finished file alone, if there is one.
+  Future<void> removeFromList(String id) async {
+    downloads.removeWhere((d) => d.id == id);
+    _progress.remove(id);
+    notifyListeners();
+    _updateNotification();
+    await store.delete(id);
+    await downloadVideo.discardPartial(id);
+  }
+
+  Future<void> _save(DownloadItem item) async {
+    try {
+      await store.save(item);
+    } catch (e, stack) {
+      LoggerService().error('[Downloads] No se pudo guardar ${item.id}', e, stack);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Queue
+  // ---------------------------------------------------------------------------
+
+  void _startNext() {
+    if (_disposed) return;
+    // Oldest first: new downloads are inserted at the start of the list.
+    for (final item in downloads.reversed.toList()) {
+      if (_running.length >= maxSimultaneous) break;
+      if (item.status == DownloadStatus.queued && !_running.containsKey(item.id)) _run(item);
+    }
+    _updateNotification();
+  }
+
+  Future<void> _run(DownloadItem item) async {
+    final running = _running[item.id] = _Running();
+    _progressNotifier(item.id).value = const DownloadProgress();
+    item.status = DownloadStatus.downloading;
+    notifyListeners();
+    try {
+      await _save(item);
+      await _download(item, running.cancel);
+    } catch (e, stack) {
+      LoggerService().error('[Downloads] Error inesperado en ${item.id}', e, stack);
+      await _fail(item, const DownloadFailure(DownloadFailureKind.other, 'No se pudo completar la descarga'));
+    } finally {
+      _running.remove(item.id);
+      running.finished.complete();
+      notifyListeners();
+      _startNext();
+    }
+  }
+
+  Future<void> _download(DownloadItem item, CancelToken cancel) async {
+    final log = LoggerService();
+    // A retried download keeps the name and folder it started with.
+    if (item.filePath == null) await _chooseFile(item);
+    await _save(item);
+    log.log('[Downloads] Empieza "${item.title}" (${item.source.label}, ${item.quality}) en ${item.filePath}');
+
+    for (var attempt = 1;; attempt++) {
+      if (item.needsFreshUrl || item.url.isEmpty) await _refreshUrls(item);
+      if (cancel.isCancelled) return;
+
+      final result = await downloadVideo(
+        DownloadRequest(
+          id: item.id,
+          url: item.url,
+          audioUrl: item.audioUrl,
+          fileName: p.basenameWithoutExtension(item.filePath!),
+          directory: p.dirname(item.filePath!),
+          headers: AppConstants.publicHeadersFor(item.source),
+        ),
+        cancel: cancel,
+        onProgress: (progress) {
+          if (_disposed) return;
+          _progressNotifier(item.id).value = progress;
+          _updateNotification();
+        },
+      );
+      if (cancel.isCancelled) return; // Whoever cancelled cleans up.
+
+      final failure = result.fold((failure) => failure, (_) => null);
+      if (failure == null) return _finish(item, result.getOrElse(() => item.filePath!));
+
+      log.warning('[Downloads] Intento $attempt de "${item.title}" fallido: ${failure.message} (${failure.detail})');
+      if (!failure.isTransient || attempt >= maxAttempts) return _fail(item, failure);
+      item.needsFreshUrl = true;
+      await Future.any([Future<void>.delayed(retryDelay * attempt), cancel.whenCancelled]);
+      if (cancel.isCancelled) return;
+    }
+  }
+
+  Future<void> _finish(DownloadItem item, String path) async {
+    item
+      ..status = DownloadStatus.completed
+      ..error = null
+      ..filePath = path
+      ..completedAt = DateTime.now()
+      ..fileSize = await File(path).length();
+    _folderFiles[p.basenameWithoutExtension(path)] = path;
+    await _save(item);
+    LoggerService().log('[Downloads] Terminada "${item.title}" (${item.fileSize} bytes)');
+    unawaited(notifications?.showResult(item.id, 'Descarga completada', item.title));
+  }
+
+  Future<void> _fail(DownloadItem item, DownloadFailure failure) async {
+    item
+      ..status = DownloadStatus.failed
+      ..error = failure.message;
+    // So that retrying uses the folder the user has chosen in the meantime.
+    if (failure.kind == DownloadFailureKind.folder) item.filePath = null;
+    await _save(item);
+    if (_disposed) return;
+    _errorController.add('${item.episodeTitle}: ${failure.message}');
+    unawaited(notifications?.showResult(item.id, 'Error de descarga', '${item.episodeTitle}: ${failure.message}'));
+  }
+
+  void _updateNotification() {
+    final active = downloads.where((d) => d.isActive).toList();
+    final fractions = [for (final d in active) _progress[d.id]?.value.fraction ?? 0.0];
+    unawaited(notifications?.update(
+      active: active.length,
+      title: active.isEmpty ? '' : active.last.episodeTitle,
+      fraction: fractions.isEmpty ? null : fractions.reduce((a, b) => a + b) / fractions.length,
+    ));
   }
 
   /// New stream URLs in the same quality: the saved ones have a token that
@@ -335,155 +437,46 @@ class DownloadsProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (resolver == null) return;
     try {
       final result = await resolver(GetStreamingUrlParams(contentId: item.id, source: item.source));
-      final master = result.fold((_) => null, (url) => url);
+      final master = result.fold((failure) {
+        LoggerService().warning('[Downloads] Sin enlace nuevo para ${item.id}: ${failure.message}');
+        return null;
+      }, (url) => url);
       if (master == null) return;
+      item.needsFreshUrl = false;
       final qualities = await M3u8QualityParser.getQualities(
         master,
-        headers: item.source == ContentSource.rtve ? AppConstants.rtveHeaders : null,
+        headers: AppConstants.publicHeadersFor(item.source),
       );
       if (item.quality == 'Auto' || qualities.isEmpty) {
-        item.url = master;
-        item.audioUrl = null;
+        item
+          ..url = master
+          ..audioUrl = null;
         return;
       }
       final quality = qualities.firstWhere((q) => q.label == item.quality, orElse: () => qualities.first);
-      item.url = quality.url;
-      item.audioUrl = quality.audioUrl;
-    } catch (e) {
-      print('[Downloads] Could not refresh the URL of ${item.id}: $e');
+      item
+        ..url = quality.url
+        ..audioUrl = quality.audioUrl;
+    } catch (e, stack) {
+      LoggerService().error('[Downloads] No se pudo renovar el enlace de ${item.id}', e, stack);
     }
   }
 
-  Future<void> cancelDownload(String id) async {
-    try {
-      final item = downloads.firstWhere((d) => d.id == id);
-      if (item.status == DownloadStatus.downloading && item.sessionId != null) {
-         if (Platform.isAndroid || Platform.isIOS) {
-            await FFmpegKit.cancel(item.sessionId!);
-         } else {
-            Process.killPid(item.sessionId!);
-         }
-         // The Exception('Cancelled') will be thrown in _startDownload and caught there.
-      } else if (item.status == DownloadStatus.queued) {
-         downloads.removeWhere((d) => d.id == id);
-         await store.delete(id);
-         notifyListeners();
-      }
-    } catch (e) {
-      print('Error cancelling download: $e');
-    }
-  }
-
-  /// Deletes the file (if it is still there) and removes the entry.
-  Future<void> deleteDownload(String id) async {
-    final item = downloadFor(id);
-    if (item == null) return;
-    if (item.isActive) await cancelDownload(id);
-    final path = item.filePath ?? await _expectedPath(item);
-    await DownloadPaths.deleteWithLeftovers(path);
-    _folderFiles.remove(p.basenameWithoutExtension(path));
-    await removeFromList(id);
-  }
-
-  /// Removes the entry and leaves the disk alone (for files already deleted).
-  Future<void> removeFromList(String id) async {
-    downloads.removeWhere((d) => d.id == id);
-    await store.delete(id);
-    notifyListeners();
-  }
-
-  Future<String> _expectedPath(DownloadItem item) async {
-    final dir = await DownloadPaths.directory(settingsProvider.downloadPath);
-    return p.join(dir, '${DownloadPaths.sanitize(item.title)}.mp4');
-  }
-
-  /// File name for a download. Programs repeat episode titles (a guest who
+  /// Sets where [item] is saved. Programs repeat episode titles (a guest who
   /// comes back), so a name another episode already uses gets the episode id.
-  /// A retried download keeps the name it started with.
-  Future<String> _fileNameFor(DownloadItem item, String dir) async {
-    final started = item.filePath;
-    if (started != null) return p.basenameWithoutExtension(started);
-    final name = DownloadPaths.sanitize(item.title);
-    final takenByOther = downloads.any((d) =>
-            d.id != item.id && d.filePath != null && p.basenameWithoutExtension(d.filePath!) == name) ||
-        await DownloadPaths.findFile(dir, name) != null;
-    return takenByOther ? '$name ${DownloadPaths.sanitize(item.id)}' : name;
+  Future<void> _chooseFile(DownloadItem item) async {
+    final dir = await DownloadPaths.directory(settingsProvider.downloadPath);
+    final name = DownloadPaths.fileName(item.title);
+    final onDisk = await DownloadPaths.findFile(dir, name) != null;
+    // Nothing to wait for from here on: of two downloads that start together,
+    // the second one has to see the name the first one took.
+    final taken = onDisk ||
+        downloads.any((d) => d.id != item.id && d.filePath != null && p.basenameWithoutExtension(d.filePath!) == name);
+    item.filePath = p.join(dir, '${taken ? '$name ${DownloadPaths.fileName(item.id)}' : name}.mp4');
   }
+}
 
-  Future<void> _save(DownloadItem item) async {
-    try {
-      await store.save(item);
-    } catch (e) {
-      print('[Downloads] Could not save ${item.id}: $e');
-    }
-  }
-
-  Future<void> _startDownload(DownloadItem item) async {
-    item.status = DownloadStatus.downloading;
-    await _save(item);
-    notifyListeners();
-
-    try {
-      // Get path from settings
-      final customPath = settingsProvider.downloadPath;
-      final dir = await DownloadPaths.directory(customPath);
-      final fileName = await _fileNameFor(item, dir);
-      // Known from the start, so cancelling or deleting finds the partial file.
-      item.filePath = p.join(dir, '$fileName.mp4');
-      await _save(item);
-      
-      // Use Case execution
-      final result = await downloadVideoUseCase(DownloadVideoParams(
-        url: item.url,
-        audioUrl: item.audioUrl,
-        fileName: fileName,
-        customPath: customPath,
-        onStart: (sessionId) {
-           item.sessionId = sessionId;
-        }
-      ));
-      
-      await result.fold(
-        (failure) async {
-          // Handle Failure
-          if (failure.message.contains('Cancelled')) {
-             print('Download cancelled by user');
-             downloads.removeWhere((d) => d.id == item.id);
-             await store.delete(item.id);
-             await DownloadPaths.deleteWithLeftovers(item.filePath ?? await _expectedPath(item));
-          } else if (failure is DownloadStuckFailure) {
-             print('Download stuck. Auto-retrying silently...');
-             // Recursive silent retry
-             Future.delayed(const Duration(seconds: 1), () {
-                 _startDownload(item);
-             });
-          } else {
-             item.status = DownloadStatus.failed;
-             item.sessionId = null;
-             await _save(item);
-             print('Download failed: ${failure.message}');
-             _errorController.add(failure.message);
-             _showNotification(item.id.hashCode, 'Error de descarga', failure.message);
-          }
-        },
-        (filePath) async {
-          // Handle Success
-          item.status = DownloadStatus.completed;
-          item.progress = 1.0;
-          item.sessionId = null;
-          item.filePath = filePath;
-          item.completedAt = DateTime.now();
-          item.fileSize = await File(filePath).length();
-          _folderFiles[p.basenameWithoutExtension(filePath)] = filePath;
-          await _save(item);
-          _showNotification(item.id.hashCode, 'Descarga completada', '"${item.title}" se ha descargado correctamente.');
-        }
-      );
-    } catch (e) {
-       // Catch unexpected errors not handled by Failure
-       print('Unexpected Error: $e');
-    }
-    
-    notifyListeners();
-  }
+class _Running {
+  final cancel = CancelToken();
+  final finished = Completer<void>();
 }
