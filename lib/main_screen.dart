@@ -56,6 +56,9 @@ class _MainScreenState extends State<MainScreen> {
   void initState() {
     super.initState();
     DeviceUtils.isAndroidTv().then((tv) {
+      // Flutter hides the focus for keys that don't come from a physical device,
+      // as those of a TV remote over HDMI or of a phone used as one.
+      if (tv) FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
       if (!mounted) return;
       if (tv != _isTv) setState(() => _isTv = tv);
       // A remote needs something focused from the start.

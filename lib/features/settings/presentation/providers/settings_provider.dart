@@ -6,6 +6,16 @@ import '../../../../core/entities/content_source.dart';
 import '../../../../core/providers/navigation_provider.dart';
 import '../../../../core/utils/logger_service.dart';
 
+/// When the player goes on in a floating window (Android).
+enum PipMode {
+  auto('Automática al salir de la app'),
+  button('Solo con el botón del reproductor'),
+  off('Desactivada');
+
+  final String label;
+  const PipMode(this.label);
+}
+
 class SettingsProvider extends ChangeNotifier {
   final SharedPreferences sharedPreferences;
 
@@ -22,6 +32,7 @@ class SettingsProvider extends ChangeNotifier {
   // The disabled ones are stored, so providers added later start enabled.
   static const String _keyDisabledSources = 'disabled_sources';
   static const String _keySaveLogs = 'save_logs';
+  static const String _keyPipMode = 'pip_mode';
 
   String _downloadPath = '';
   String get downloadPath => _downloadPath;
@@ -44,6 +55,9 @@ class SettingsProvider extends ChangeNotifier {
   Set<ContentSource> get enabledSources => Set.unmodifiable(_enabledSources);
 
   bool isSourceEnabled(ContentSource source) => _enabledSources.contains(source);
+
+  PipMode _pipMode = PipMode.auto;
+  PipMode get pipMode => _pipMode;
 
   bool _saveLogs = true;
 
@@ -83,10 +97,11 @@ class SettingsProvider extends ChangeNotifier {
     final enabled = ContentSource.values.where((s) => !disabled.contains(s.name)).toSet();
     if (enabled.isNotEmpty) _enabledSources = enabled;
     _saveLogs = sharedPreferences.getBool(_keySaveLogs) ?? true;
+    _pipMode = PipMode.values.asNameMap()[sharedPreferences.getString(_keyPipMode)] ?? _pipMode;
 
     LoggerService().log('[Settings] Proveedores: ${_enabledSources.map((s) => s.label).join(', ')}. '
         'Cookie de Atresplayer: ${_cookie.isEmpty ? 'no' : 'sí'}. Inicio: ${_defaultSection.name}. '
-        'Subtítulos: $_defaultSubtitleLanguage. Calidad: $_defaultQuality');
+        'Subtítulos: $_defaultSubtitleLanguage. Calidad: $_defaultQuality. Ventana flotante: ${_pipMode.name}');
 
     if (_downloadPath.isEmpty) {
       // Default to downloads directory
@@ -136,6 +151,12 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setDefaultQuality(String value) async {
     _defaultQuality = value;
     await sharedPreferences.setString(_keyDefaultQuality, value);
+    notifyListeners();
+  }
+
+  Future<void> setPipMode(PipMode value) async {
+    _pipMode = value;
+    await sharedPreferences.setString(_keyPipMode, value.name);
     notifyListeners();
   }
 
