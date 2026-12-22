@@ -30,7 +30,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path, 
-      version: 4,
+      version: 5,
       onCreate: createDB,
       onUpgrade: onUpgrade,
     );
@@ -71,6 +71,7 @@ CREATE TABLE episodes (
 ''');
 
     await _createFavoritesTable(db);
+    await _createDownloadsTable(db);
   }
 
   @visibleForTesting
@@ -94,6 +95,10 @@ CREATE TABLE episodes (
       await _addColumnIfMissing(db, 'episodes', 'source', 'TEXT');
       await _addColumnIfMissing(db, 'episodes', 'drmProtected', 'INTEGER');
       await _addColumnIfMissing(db, 'favorites', 'source', 'TEXT');
+    }
+    if (oldVersion < 5) {
+      // Downloads used to live only in memory and were lost when the app closed.
+      await _createDownloadsTable(db);
     }
   }
 
@@ -119,6 +124,27 @@ CREATE TABLE favorites (
   addedAt $intNullable,
   categoryId $textNullable,
   source $textNullable
+  )
+''');
+  }
+
+  static Future _createDownloadsTable(Database db) async {
+    await db.execute('''
+CREATE TABLE downloads ( 
+  id TEXT PRIMARY KEY, 
+  title TEXT NOT NULL,
+  url TEXT NOT NULL,
+  audioUrl TEXT,
+  episodeTitle TEXT NOT NULL,
+  programId TEXT,
+  programTitle TEXT,
+  source TEXT,
+  imageUrl TEXT,
+  quality TEXT,
+  status TEXT NOT NULL,
+  filePath TEXT,
+  createdAt INTEGER NOT NULL,
+  completedAt INTEGER
   )
 ''');
   }

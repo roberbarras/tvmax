@@ -20,20 +20,22 @@ class PlayerRepositoryImpl implements PlayerRepository {
   }
 
   @override
-  Future<Either<Failure, void>> downloadVideo(
+  Future<Either<Failure, String>> downloadVideo(
     String url, 
     String fileName, {
+    String? audioUrl,
     String? customPath, 
     Function(int)? onStart,
   }) async {
     try {
-      await localDataSource.downloadVideo(
+      final filePath = await localDataSource.downloadVideo(
         url, 
         fileName, 
+        audioUrl: audioUrl,
         customPath: customPath,
         onStart: onStart,
       );
-      return const Right(null);
+      return Right(filePath);
     } catch (e) {
       if (e.toString().contains('Cancelled')) {
          // Optionally return a specific failure or just propagate void/Left

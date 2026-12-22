@@ -5,6 +5,8 @@ import '../../../../core/entities/content_source.dart';
 import '../../../../core/presentation/widgets/tv_focus_wrapper.dart';
 import '../../../../core/providers/navigation_provider.dart';
 import '../../../favorites/presentation/providers/favorites_provider.dart';
+import '../../../episodes/presentation/widgets/availability_banner.dart';
+import '../../../player/presentation/providers/downloads_provider.dart';
 import '../../domain/entities/program.dart';
 
 class ProgramCard extends StatelessWidget {
@@ -23,6 +25,10 @@ class ProgramCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasDownloads = context.select<DownloadsProvider, bool>(
+      (downloads) => downloads.programHasDownloads(program.id, program.title),
+    );
+
     // Wrap in TvFocusWrapper for Android TV Support
     return TvFocusWrapper(
       focusNode: focusNode, // Pass external node
@@ -117,9 +123,22 @@ class ProgramCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (hasDownloads)
+                    const Positioned(
+                      top: 0,
+                      left: 0,
+                      child: AvailabilityBanner(
+                        text: 'DESCARGADO',
+                        color: Color(0xFF1565C0),
+                        corner: BannerCorner.topLeft,
+                        size: 64,
+                        bannerHeight: 14,
+                        fontSize: 8,
+                      ),
+                    ),
                   if (program.source == ContentSource.rtve)
                     Positioned(
-                      top: 10,
+                      top: hasDownloads ? 52 : 10,
                       left: 8,
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

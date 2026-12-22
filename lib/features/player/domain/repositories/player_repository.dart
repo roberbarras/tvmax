@@ -7,9 +7,11 @@ abstract class PlayerRepository {
   /// Downloads a video from [url] with the specified [fileName].
   /// [customPath] allows overriding the default download location.
   /// [onStart] callback provides the session/process ID for cancellation.
-  Future<Either<Failure, void>> downloadVideo(
+  /// Right holds the path of the downloaded file.
+  Future<Either<Failure, String>> downloadVideo(
     String url, 
     String fileName, {
+    String? audioUrl,
     String? customPath, 
     Function(int)? onStart,
   });

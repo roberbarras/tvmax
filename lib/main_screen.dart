@@ -149,6 +149,8 @@ class _MainScreenState extends State<MainScreen> {
   void _onTabSelected(
       BuildContext context, NavigationProvider nav, AppTab tab) {
     nav.setTab(tab);
+    // Files may have been deleted outside the app since the last check.
+    if (tab == AppTab.downloads) context.read<DownloadsProvider>().refresh();
 
     // Move focus to content (Up direction). Small delay so the UI can rebuild first.
     Future.microtask(() {

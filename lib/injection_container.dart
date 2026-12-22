@@ -12,6 +12,7 @@ import 'features/episodes/domain/usecases/get_episodes.dart';
 import 'features/episodes/domain/usecases/get_streaming_url.dart';
 import 'features/episodes/presentation/providers/episodes_provider.dart';
 import 'features/player/data/datasources/player_local_data_source.dart';
+import 'features/player/data/datasources/downloads_local_data_source.dart';
 import 'features/player/data/repositories/player_repository_impl.dart';
 import 'features/player/domain/repositories/player_repository.dart';
 import 'features/player/domain/usecases/download_video.dart';
@@ -123,9 +124,14 @@ Future<void> init() async {
   }
 
   // Downloads Provider
+  sl.registerLazySingleton(() => DownloadsLocalDataSource(
+     database: () => sl<DatabaseHelper>().database,
+  ));
   sl.registerFactory(() => DownloadsProvider(
      downloadVideoUseCase: sl(),
      settingsProvider: sl(), // Inject settings
+     store: sl(),
+     getStreamingUrl: sl(),
   ));
   
   // SettingsProvider

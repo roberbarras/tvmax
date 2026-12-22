@@ -1,7 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../../../../injection_container.dart';
 import '../../../../core/entities/content_source.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../core/utils/constants.dart';
@@ -12,6 +11,7 @@ import '../../../../core/providers/navigation_provider.dart';
 // import '../widgets/episode_detail_dialog.dart'; // To be implemented
 import '../../../../features/player/presentation/providers/downloads_provider.dart';
 import '../../../../features/player/presentation/pages/video_player_screen.dart';
+import '../../../../features/player/presentation/widgets/download_actions.dart';
 import '../widgets/availability_banner.dart';
 import '../../../../core/utils/m3u8_parser.dart';
 
@@ -28,9 +28,22 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<EpisodesProvider>().fetchEpisodes(widget.program.id, source: widget.program.source);
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadEpisodes());
+  }
+
+  Future<void> _loadEpisodes() async {
+    final episodesProvider = context.read<EpisodesProvider>();
+    final downloadsProvider = context.read<DownloadsProvider>();
+    await Future.wait([
+      episodesProvider.fetchEpisodes(widget.program.id, source: widget.program.source),
+      downloadsProvider.refresh(), // files may have been deleted since the last check
+    ]);
+    // Files downloaded by older versions have no entry yet: find them by name.
+    await downloadsProvider.adoptExistingFiles(
+      programId: widget.program.id,
+      programTitle: widget.program.title,
+      episodes: episodesProvider.episodes,
+    );
   }
 
   @override
@@ -52,6 +65,8 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
           if (provider.episodes.isEmpty) {
             return const Center(child: Text('No hay episodios disponibles.'));
           }
+
+          final downloads = context.watch<DownloadsProvider>();
 
           return ListView.builder(
             itemCount: provider.episodes.length,
@@ -83,6 +98,28 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                            right: 0, 
                            child: _buildAvailabilityBanner(provider.episodeAvailability[episode.id]),
                          ),
+                    if (downloads.isDownloaded(episode.id))
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        child: AvailabilityBanner(
+                          text: 'DESCARGADO',
+                          color: Color(0xFF1565C0),
+                          corner: BannerCorner.topLeft,
+                          size: 56,
+                        ),
+                      )
+                    else if (downloads.isDownloading(episode.id))
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        child: AvailabilityBanner(
+                          text: 'DESCARGANDO',
+                          color: Color(0xFF546E7A),
+                          corner: BannerCorner.topLeft,
+                          size: 56,
+                        ),
+                      ),
                   ],
                 ),
                 title: Text(episode.title),
@@ -134,6 +171,9 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
     // Capture providers from the valid context BEFORE showing the dialog
     final episodesProvider = Provider.of<EpisodesProvider>(context, listen: false);
     final downloadsProvider = Provider.of<DownloadsProvider>(context, listen: false);
+    final download = downloadsProvider.downloadFor(episode.id);
+    final downloaded = downloadsProvider.isDownloaded(episode.id);
+    final downloading = download?.isActive ?? false;
 
     showDialog(
       context: context,
@@ -141,8 +181,19 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
         title: Text(episode.title),
         content: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
              Text(episode.description),
+             if (downloaded) ...[
+               const SizedBox(height: 16),
+               const Row(
+                 children: [
+                   Icon(Icons.download_done, color: Color(0xFF42A5F5)),
+                   SizedBox(width: 8),
+                   Expanded(child: Text('Descargado: se reproducirá desde el fichero.')),
+                 ],
+               ),
+             ],
           ],
         ),
         actions: [
@@ -150,6 +201,23 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Cerrar'),
           ),
+          if (downloaded) ...[
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                confirmDeleteDownload(context, downloadsProvider, download!);
+              },
+              style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+              child: const Text('Borrar descarga'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _playVideoInternal(context, episode, episodesProvider, online: true);
+              },
+              child: const Text('Ver online'),
+            ),
+          ],
           ElevatedButton(
             autofocus: true,
             onPressed: () {
@@ -158,21 +226,39 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
             },
             child: const Text('Ver Ahora'),
           ),
-          ElevatedButton(
-             onPressed: () {
-                 Navigator.pop(dialogContext);
-                 // We use the captured providers here
-                 // ERROR FIX: Use 'context' (parent) not 'dialogContext' because dialog is popped
-                 _startDownloadWithProvider(context, episode, episodesProvider, downloadsProvider);
-             },
-             child: const Text('Descargar'),
-          )
+          if (!downloaded)
+            ElevatedButton(
+               onPressed: downloading
+                   ? null
+                   : () {
+                       Navigator.pop(dialogContext);
+                       // We use the captured providers here
+                       // ERROR FIX: Use 'context' (parent) not 'dialogContext' because dialog is popped
+                       _startDownloadWithProvider(context, episode, episodesProvider, downloadsProvider);
+                     },
+               child: Text(downloading ? 'Descargando...' : 'Descargar'),
+            )
         ],
       ),
     );
   }
 
-  Future<void> _playVideoInternal(BuildContext context, Episode episode, EpisodesProvider episodesProvider) async {
+  /// Plays the downloaded file when there is one, otherwise (or with
+  /// [online]) streams the episode.
+  Future<void> _playVideoInternal(
+    BuildContext context,
+    Episode episode,
+    EpisodesProvider episodesProvider, {
+    bool online = false,
+  }) async {
+    final downloadsProvider = context.read<DownloadsProvider>();
+    final download = downloadsProvider.downloadFor(episode.id);
+    if (!online && download != null && downloadsProvider.isDownloaded(episode.id)) {
+      if (await playDownloadedFile(context, downloadsProvider, download)) return;
+      // The file was deleted meanwhile: stream it instead.
+    }
+    if (!context.mounted) return;
+
     try {
       final url = await episodesProvider.fetchStreamingUrl(episode.id, source: episode.source);
       
@@ -326,7 +412,7 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                   trailing: const Icon(Icons.download, color: Colors.orange),
                   onTap: () {
                      Navigator.pop(context);
-                     _triggerDownload(context, episode, q.url, q.label, downloadsProvider);
+                     _triggerDownload(context, episode, q.url, q.label, downloadsProvider, audioUrl: q.audioUrl);
                   },
                 );
               },
@@ -342,9 +428,20 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
       );
   }
 
-  void _triggerDownload(BuildContext context, Episode episode, String url, String qualityLabel, DownloadsProvider provider) {
+  void _triggerDownload(BuildContext context, Episode episode, String url, String qualityLabel, DownloadsProvider provider, {String? audioUrl}) {
        final fileName = '${widget.program.title} - ${episode.title} [$qualityLabel]';
-       provider.addDownload(episode.id, fileName, url);
+       provider.addDownload(
+         episode.id,
+         fileName,
+         url,
+         audioUrl: audioUrl,
+         episodeTitle: episode.title,
+         programId: widget.program.id,
+         programTitle: widget.program.title,
+         source: episode.source,
+         imageUrl: episode.imageUrl ?? widget.program.imageUrlHorizontal,
+         quality: qualityLabel,
+       );
        
        if (mounted) {
          _showDownloadNotification(context, widget.program.title, episode.title);

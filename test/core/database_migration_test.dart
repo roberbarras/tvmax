@@ -38,9 +38,23 @@ void main() {
     await db.close();
   });
 
-  test('a fresh v4 database matches an upgraded one', () async {
+  test('v4 -> v5 adds the downloads table', () async {
+    final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
+        options: OpenDatabaseOptions(version: 4, singleInstance: false, onCreate: (db, _) async {
+      await db.execute('CREATE TABLE favorites (id TEXT PRIMARY KEY, title TEXT NOT NULL, imageUrl TEXT, '
+          'channel TEXT NOT NULL, addedAt INTEGER, categoryId TEXT, source TEXT)');
+    }));
+
+    await DatabaseHelper.onUpgrade(db, 4, 5);
+
+    expect(await columns(db, 'downloads'),
+        containsAll(['id', 'title', 'url', 'episodeTitle', 'programId', 'status', 'filePath', 'createdAt']));
+    await db.close();
+  });
+
+  test('a fresh v5 database matches an upgraded one', () async {
     final fresh = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
-        options: OpenDatabaseOptions(version: 4, onCreate: DatabaseHelper.createDB, singleInstance: false));
+        options: OpenDatabaseOptions(version: 5, onCreate: DatabaseHelper.createDB, singleInstance: false));
     final upgraded = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
         options: OpenDatabaseOptions(version: 1, singleInstance: false, onCreate: (db, _) async {
       await db.execute('CREATE TABLE programs (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL, '
@@ -48,9 +62,9 @@ void main() {
       await db.execute('CREATE TABLE episodes (id TEXT PRIMARY KEY, contentId TEXT NOT NULL, title TEXT NOT NULL, '
           'description TEXT NOT NULL, imageUrl TEXT, duration TEXT, publishDate INTEGER, formatId TEXT NOT NULL)');
     }));
-    await DatabaseHelper.onUpgrade(upgraded, 1, 4);
+    await DatabaseHelper.onUpgrade(upgraded, 1, 5);
 
-    for (final table in ['programs', 'episodes', 'favorites']) {
+    for (final table in ['programs', 'episodes', 'favorites', 'downloads']) {
       expect(await columns(upgraded, table), await columns(fresh, table), reason: table);
     }
     await fresh.close();

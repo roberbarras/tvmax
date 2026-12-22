@@ -14,12 +14,15 @@ abstract class PlayerLocalDataSource {
   /// 
   /// [url] is the source URI.
   /// [fileName] is the target filename without extension.
+  /// [audioUrl] separate audio track to mux with [url], if the stream has one.
   /// [customPath] optional override for destination directory.
   /// [headers] optional HTTP headers (cookies, user-agent).
   /// [onStart] callback receives the PID/SessionId for cancellation.
-  Future<void> downloadVideo(
+  /// Returns the path of the downloaded file.
+  Future<String> downloadVideo(
     String url, 
     String fileName, {
+    String? audioUrl,
     String? customPath, 
     Map<String, String>? headers, 
     Function(int)? onStart,
