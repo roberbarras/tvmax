@@ -29,19 +29,19 @@ Diseñada para ser rápida, privada y funcional, ofreciendo una experiencia flui
 
 ---
 
-## Descargas (Versión v1.0)
+## Descargas (última versión)
 
 Elige la versión adecuada para tu dispositivo:
 
 | Plataforma | Archivo | Descripción | Enlace |
 | :--- | :--- | :--- | :--- |
-| **Android (Moderno)** | `tvmax-arm64-v8a-release.apk` | Para móviles actuales (últimos 5-6 años). Mayor rendimiento. | [Descargar](https://github.com/roberbarras/tvmax/releases/download/1.0/tvmax-arm64-v8a-release.apk) |
-| **Android (Antiguo)** | `tvmax-armeabi-v7a-release.apk` | Para móviles antiguos o gama baja. | [Descargar](https://github.com/roberbarras/tvmax/releases/download/1.0/tvmax-armeabi-v7a-release.apk) |
-| **Windows** | `tvmax-full-x64-setup.exe` | Instalador completo. Incluye dependencias necesarias. | [Descargar](https://github.com/roberbarras/tvmax/releases/download/1.0/tvmax-full-x64-setup.exe) |
-| **Linux (Recomendado)**| `tvmax-full.AppImage` | Versión autónoma. Incluye ffmpeg y yt-dlp. Funciona en cualquier distribución. | [Descargar](https://github.com/roberbarras/tvmax/releases/download/1.0/tvmax-full.AppImage) |
-| **Linux (Ligero)** | `tvmax-lite.AppImage` | Versión reducida (~18MB). Requiere tener ffmpeg instalado. | [Descargar](https://github.com/roberbarras/tvmax/releases/download/1.0/tvmax-lite.AppImage) |
-| **macOS (Intel/M1)** | `tvmax-macos-unsigned.zip` | Binario (.app) sin firmar. | [Descargar](https://github.com/roberbarras/tvmax/actions/runs/20715785518/artifacts/5024390753) |
-| **iOS (Experimental)** | `tvmax-ios-unsigned.zip` | App sin firmar (.app). Requiere firma manual. | [Descargar](https://github.com/roberbarras/tvmax/actions/runs/20715785518/artifacts/5024363506) |
+| **Android (Moderno)** | `tvmax-arm64-v8a-release.apk` | Para móviles actuales (últimos 5-6 años). Mayor rendimiento. | [Descargar](https://github.com/roberbarras/tvmax/releases/latest/download/tvmax-arm64-v8a-release.apk) |
+| **Android (Antiguo)** | `tvmax-armeabi-v7a-release.apk` | Para móviles antiguos o gama baja. | [Descargar](https://github.com/roberbarras/tvmax/releases/latest/download/tvmax-armeabi-v7a-release.apk) |
+| **Windows** | `tvmax-full-x64-setup.exe` | Instalador completo. Incluye dependencias necesarias. | [Descargar](https://github.com/roberbarras/tvmax/releases/latest/download/tvmax-full-x64-setup.exe) |
+| **Linux (Recomendado)**| `tvmax-full.AppImage` | Versión autónoma. Incluye ffmpeg y yt-dlp. Funciona en cualquier distribución. | [Descargar](https://github.com/roberbarras/tvmax/releases/latest/download/tvmax-full.AppImage) |
+| **Linux (Ligero)** | `tvmax-lite.AppImage` | Versión reducida (~18MB). Requiere tener ffmpeg instalado. | [Descargar](https://github.com/roberbarras/tvmax/releases/latest/download/tvmax-lite.AppImage) |
+| **macOS (Intel/M1)** | `tvmax-macos-unsigned.zip` | Binario (.app) sin firmar. | [Descargar](https://github.com/roberbarras/tvmax/releases/latest/download/tvmax-macos-unsigned.zip) |
+| **iOS (Experimental)** | `tvmax-ios-unsigned.zip` | App sin firmar (.app). Requiere firma manual. Está en los artefactos de la última compilación (hace falta cuenta de GitHub). | [Descargar](https://github.com/roberbarras/tvmax/actions/workflows/build.yml) |
 
 ---
 
