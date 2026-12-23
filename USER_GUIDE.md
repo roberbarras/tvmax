@@ -99,7 +99,7 @@ Para acceder a capítulos completos, contenido Premium o evitar restricciones ge
     *   Pulsa el botón **CC** para activar o desactivar los subtítulos.
     *   Esta preferencia se puede configurar por defecto en los Ajustes.
 *   **Velocidad:**
-    *   Pulsa el botón del velocímetro para ver el vídeo entre 0,5× y 2×. Funciona en los descargados y en streaming, pero no en los directos.
+    *   Pulsa el botón **1×**, junto a la calidad y los subtítulos, para ver el vídeo entre 0,5× y 2×. Funciona en los descargados y en streaming, pero no en los directos.
     *   Cada vídeo empieza a velocidad normal.
 *   **Ventana flotante (picture in picture), en móviles y tabletas Android 8 o superior:**
     *   Si sales de la app mientras ves un vídeo, sigue en una ventana pequeña con botones para pausar y para retroceder o avanzar 10 segundos. También puedes abrirla con su botón en el reproductor.

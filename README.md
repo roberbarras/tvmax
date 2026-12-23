@@ -120,7 +120,7 @@ Para acceder a contenido restringido, es necesario configurar la Cookie de Sesi�
 ### 2. Reproducción
 *   **Calidad:** Icono HQ para selección manual (1080p, 720p, etc).
 *   **Subtítulos:** Icono CC para activar/desactivar.
-*   **Velocidad:** Icono del velocímetro, de 0,5× a 2×.
+*   **Velocidad:** Botón «1×», junto a la calidad, de 0,5× a 2×.
 
 ### 3. Descargas
 *   Utiliza el botón de descarga en la ficha del episodio.
