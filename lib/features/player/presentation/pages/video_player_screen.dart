@@ -755,18 +755,20 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         ),
       ];
 
-  /// Shows the speed instead of the icon when it is not the normal one.
+  /// Shows the current speed, highlighted when it is not the normal one.
   Widget get _speedButton => widget.isLive
       ? const SizedBox.shrink()
       : ValueListenableBuilder(
           valueListenable: _rate,
           builder: (_, rate, _) => IconButton(
-            icon: rate == 1
-                ? const Icon(Icons.speed, color: Colors.white)
-                : Text(
-                    formatRate(rate),
-                    style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
-                  ),
+            icon: Text(
+              rate == 1 ? '1×' : formatRate(rate),
+              style: TextStyle(
+                color: rate == 1 ? Colors.white : Colors.orange,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
             tooltip: 'Velocidad',
             onPressed: _showSpeedSelection,
           ),
@@ -809,22 +811,48 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   /// [padding] keeps them off the status and gesture bars. In full screen
   /// media_kit takes care of it.
-  MaterialVideoControlsThemeData _mobileControls({EdgeInsets? padding}) => MaterialVideoControlsThemeData(
-        padding: padding,
-        seekOnDoubleTap: !widget.isLive,
-        seekBarPositionColor: Colors.orange,
-        seekBarThumbColor: Colors.orange,
-        displaySeekBar: !widget.isLive,
-        // Up here because a phone held upright has no more room below.
-        topButtonBar: [..._topBar, _speedButton, _pipButton],
-        bottomButtonBar: [
-          const MaterialPlayOrPauseButton(),
-          if (!widget.isLive) const MaterialPositionIndicator(),
-          const Spacer(),
-          ..._trackButtons,
-          const MaterialFullscreenButton(),
-        ],
-      );
+  ///
+  /// [seekBarOffset] is how far the seek bar is from the bottom. At the very
+  /// edge it is hard to see, and dragging it triggers the system gestures.
+  MaterialVideoControlsThemeData _mobileControls({EdgeInsets? padding, required double seekBarOffset}) {
+    const touchArea = 36.0;
+    return MaterialVideoControlsThemeData(
+      padding: padding,
+      seekOnDoubleTap: !widget.isLive,
+      displaySeekBar: !widget.isLive,
+      seekBarMargin: EdgeInsets.fromLTRB(24, 0, 24, seekBarOffset - touchArea / 2),
+      seekBarContainerHeight: touchArea,
+      seekBarAlignment: Alignment.center,
+      seekBarHeight: 4,
+      seekBarThumbSize: 16,
+      seekBarColor: Colors.white38,
+      seekBarPositionColor: Colors.orange,
+      seekBarThumbColor: Colors.orange,
+      topButtonBar: [..._topBar, _pipButton],
+      // Right above the touch area of the seek bar.
+      bottomButtonBarMargin: EdgeInsets.fromLTRB(12, 0, 12, seekBarOffset + touchArea / 2 - 4),
+      bottomButtonBar: [
+        // A phone held upright has no room for it, and there is another in the middle.
+        Builder(
+          builder: (context) => MediaQuery.sizeOf(context).width < 480
+              ? const SizedBox(width: 12)
+              : const MaterialPlayOrPauseButton(),
+        ),
+        Expanded(
+          child: widget.isLive
+              ? const SizedBox.shrink()
+              : const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: MaterialPositionIndicator(),
+                ),
+        ),
+        _speedButton,
+        ..._trackButtons,
+        const MaterialFullscreenButton(),
+      ],
+    );
+  }
 
   MaterialDesktopVideoControlsThemeData get _desktopControls => MaterialDesktopVideoControlsThemeData(
         seekBarPositionColor: Colors.orange,
@@ -857,8 +885,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           ? Video(controller: controller, controls: NoVideoControls)
           : isMobile
               ? MaterialVideoControlsTheme(
-                  normal: _mobileControls(padding: MediaQuery.paddingOf(context)),
-                  fullscreen: _mobileControls(),
+                  normal: _mobileControls(padding: MediaQuery.paddingOf(context), seekBarOffset: 20),
+                  fullscreen: _mobileControls(seekBarOffset: 40),
                   child: Video(controller: controller, controls: _touchControls),
                 )
               : MaterialDesktopVideoControlsTheme(
