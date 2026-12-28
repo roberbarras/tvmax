@@ -13,7 +13,9 @@ import 'features/episodes/domain/usecases/get_episodes.dart';
 import 'features/episodes/domain/usecases/get_streaming_url.dart';
 import 'features/episodes/presentation/providers/episodes_provider.dart';
 import 'features/favorites/presentation/providers/favorites_provider.dart';
+import 'features/live/data/live_guide_service.dart';
 import 'features/live/data/live_service.dart';
+import 'features/live/presentation/providers/live_guide_provider.dart';
 import 'features/player/data/datasources/downloads_local_data_source.dart';
 import 'features/player/data/download/download_notifications.dart';
 import 'features/player/data/download/media_tools.dart';
@@ -85,6 +87,7 @@ Future<void> init() async {
 
   //! Live
   sl.registerLazySingleton(() => LiveService(client: sl()));
+  sl.registerFactory(() => LiveGuideProvider(service: LiveGuideService(client: sl())));
 
   //! Downloads
   sl.registerFactory(() => DownloadsProvider(

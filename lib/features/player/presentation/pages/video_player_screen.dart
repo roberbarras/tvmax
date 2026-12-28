@@ -87,6 +87,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     
     // Listen to logs for HW failures
     player.stream.log.listen((event) {
+      // Harmless, and Mediaset's streams cause one for every frame: they would
+      // fill the log file and push out everything else.
+      if (event.text.contains('Invalid timestamps')) return;
       // Until the first frame, log everything mpv says (network, demuxer...) to diagnose slow/stuck starts.
       if (!_started || const {'fatal', 'error', 'warn'}.contains(event.level)) {
          LoggerService().debug('[MPV] ${event.prefix}: ${event.text.trim()}');

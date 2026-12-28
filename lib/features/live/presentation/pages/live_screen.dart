@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/entities/content_source.dart';
 import '../../../../core/error/exceptions.dart';
-import '../../../../core/presentation/widgets/tv_focus_wrapper.dart';
+import '../../../../core/presentation/layout.dart';
+import '../../../../core/providers/navigation_provider.dart';
 import '../../../../core/utils/logger_service.dart';
 import '../../../../injection_container.dart';
 import '../../../player/presentation/pages/video_player_screen.dart';
 import '../../../settings/presentation/providers/settings_provider.dart';
 import '../../data/live_service.dart';
+import '../providers/live_guide_provider.dart';
+import '../widgets/channel_card.dart';
 
 class LiveScreen extends StatefulWidget {
   const LiveScreen({super.key});
@@ -19,23 +24,11 @@ class LiveScreen extends StatefulWidget {
 class _LiveScreenState extends State<LiveScreen> {
   String? _loadingChannelId;
 
-  static const _brandColors = {
-    '5a6a165a7ed1a834493ebf6a': Color(0xFFE65100), // Antena 3
-    '5a6a172c7ed1a834493ebf6b': Color(0xFFAD1457), // laSexta
-    '1688877': Color(0xFFB71C1C), // La 1
-    '1688885': Color(0xFF00695C), // La 2
-    '1712295': Color(0xFF43A047), // Teledeporte
-    '1694255': Color(0xFFC62828), // 24h
-    '5466990': Color(0xFF6A1B9A), // Clan
-    'telecinco': Color(0xFF00A651),
-    'cuatro': Color(0xFF0288D1),
-    'energy': Color(0xFFAB47BC),
-    'fdf': Color(0xFFEF6C00),
-    'divinity': Color(0xFF5E35B1),
-    'boing': Color(0xFFFFB300),
-    'bemad': Color(0xFFD81B60),
-    'mtmad-24h': Color(0xFF00838F),
-  };
+  final _guide = sl<LiveGuideProvider>();
+  late final Timer _timer;
+  late final AppLifecycleListener _lifecycle;
+  bool _visible = false;
+  Set<ContentSource> _sources = const {};
 
   Future<void> _open(LiveChannel channel) async {
     if (_loadingChannelId != null) return; // Ignore extra OK presses while loading
@@ -62,7 +55,10 @@ class _LiveScreenState extends State<LiveScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_messageFor(e, channel.name))));
     } finally {
-      if (mounted) setState(() => _loadingChannelId = null);
+      if (mounted) {
+        setState(() => _loadingChannelId = null);
+        _refresh(); // Something else may be on after watching for a while.
+      }
     }
   }
 
@@ -73,100 +69,97 @@ class _LiveScreenState extends State<LiveScreen> {
       };
 
   @override
-  Widget build(BuildContext context) {
-    final sources = context.select<SettingsProvider, Set<ContentSource>>((s) => s.enabledSources);
-    final channels = LiveService.channels.where((c) => sources.contains(c.source)).toList();
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Directo')),
-      body: GridView.builder(
-        padding: const EdgeInsets.all(16),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 340,
-          childAspectRatio: 16 / 9,
-          crossAxisSpacing: 16,
-          mainAxisSpacing: 16,
-        ),
-        itemCount: channels.length,
-        itemBuilder: (context, index) {
-          final channel = channels[index];
-          return _ChannelCard(
-            key: ValueKey(channel.id),
-            channel: channel,
-            color: _brandColors[channel.id] ?? Colors.orange,
-            loading: _loadingChannelId == channel.id,
-            onTap: () => _open(channel),
-          );
-        },
-      ),
-    );
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      _guide.tick();
+      _refresh();
+    });
+    _lifecycle = AppLifecycleListener(onResume: _refresh);
   }
-}
 
-class _ChannelCard extends StatelessWidget {
-  final LiveChannel channel;
-  final Color color;
-  final bool loading;
-  final VoidCallback onTap;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _visible = context.watch<NavigationProvider>().currentTab == AppTab.live;
+    _sources = context.watch<SettingsProvider>().enabledSources;
+    _refresh();
+  }
 
-  const _ChannelCard({
-    super.key,
-    required this.channel,
-    required this.color,
-    required this.loading,
-    required this.onTap,
-  });
+  @override
+  void dispose() {
+    _timer.cancel();
+    _lifecycle.dispose();
+    _guide.dispose();
+    super.dispose();
+  }
+
+  /// Only while someone is looking: not from another tab, behind the player or
+  /// with the app in the background.
+  void _refresh() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!_visible || (state != null && state != AppLifecycleState.resumed)) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    _guide.refresh(_sources);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return TvFocusWrapper(
-      onTap: onTap,
-      semanticLabel: '${channel.name}, en directo',
-      child: Card(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [color, Color.lerp(color, Colors.black, 0.45)!],
-            ),
+    final channels = LiveService.channels.where((c) => _sources.contains(c.source)).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Ahora en directo'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Actualizar',
+            onPressed: () => _guide.refresh(_sources, force: true),
           ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Center(
-                  // Shrinks instead of overflowing on two-column phones.
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: loading
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : Text(
-                            channel.name,
-                            style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.bold),
-                          ),
-                  ),
-                ),
-                const Align(
-                  alignment: Alignment.bottomLeft,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Row(
-                      children: [
-                        Icon(Icons.circle, size: 9, color: Colors.white),
-                        SizedBox(width: 6),
-                        Text('EN DIRECTO',
-                            style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: () => _guide.refresh(_sources, force: true),
+        child: LayoutBuilder(
+          builder: (context, constraints) => ListenableBuilder(
+            listenable: _guide,
+            builder: (context, _) => _channelList(channels, rows: constraints.maxWidth < Breakpoints.compact),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _channelList(List<LiveChannel> channels, {required bool rows}) {
+    ChannelCard card(int index) => ChannelCard(
+          key: ValueKey(channels[index].id),
+          channel: channels[index],
+          program: _guide.programOn(channels[index].id),
+          loading: _loadingChannelId == channels[index].id,
+          row: rows,
+          onTap: () => _open(channels[index]),
+        );
+    if (rows) {
+      return ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        itemCount: channels.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (_, index) => card(index),
+      );
+    }
+    return GridView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 360,
+        childAspectRatio: 16 / 9,
+        crossAxisSpacing: 16,
+        mainAxisSpacing: 16,
+      ),
+      itemCount: channels.length,
+      itemBuilder: (_, index) => card(index),
     );
   }
 }
