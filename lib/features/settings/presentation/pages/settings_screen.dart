@@ -127,7 +127,7 @@ class SettingsScreen extends StatelessWidget {
 
   static String _describe(ContentSource source) => switch (source) {
         ContentSource.atresplayer => 'Antena 3, laSexta, Neox, Nova, Mega…',
-        ContentSource.rtve => 'Programas a la carta, y La 2, 24h y Clan en directo. No necesita cuenta',
+        ContentSource.rtve => 'Programas a la carta y La 1, La 2, Teledeporte, 24h y Clan en directo. No necesita cuenta',
         ContentSource.mediaset => 'Telecinco, Cuatro, Energy, FDF, Divinity, Boing, Be Mad y mtmad 24h en directo. No necesita cuenta',
       };
 

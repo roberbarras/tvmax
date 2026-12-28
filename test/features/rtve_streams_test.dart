@@ -159,10 +159,10 @@ https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr_576.m3u8
 https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr_720.m3u8
 ''';
 
-    test('only the RTVE channels without DRM are offered', () {
+    test('the five national channels are offered from RTVE', () {
       expect(
         LiveService.channels.where((c) => c.source == ContentSource.rtve).map((c) => c.id),
-        ['1688885', '1694255', '5466990'],
+        ['1688877', '1688885', '1712295', '1694255', '5466990'],
       );
     });
 
@@ -170,7 +170,7 @@ https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr_720.m3u8
       final client = MockClient((request) async {
         expect(request.headers.keys.map((k) => k.toLowerCase()), isNot(contains('cookie')));
         expect(request.headers['user-agent'], contains('Mozilla'));
-        if (request.url.toString() == 'https://ztnr.rtve.es/ztnr/1694255.m3u8') {
+        if (request.url.toString() == 'https://rtvelivestream.rtve.es/rtvesec/24h/24h_main.m3u8') {
           return http.Response(liveMaster, 200);
         }
         return http.Response(_media, 200);
@@ -181,7 +181,7 @@ https://rtvelivestream.rtve.es/rtvesec/24h/24h_main_dvr_720.m3u8
 
     test('a SAMPLE-AES live stream is refused', () async {
       final client = MockClient((request) async {
-        if (request.url.host == 'ztnr.rtve.es') return http.Response(liveMaster, 200);
+        if (request.url.path.endsWith('24h_main.m3u8')) return http.Response(liveMaster, 200);
         return http.Response(_encryptedMedia, 200);
       });
       await expectLater(LiveService(client: client).getStream(channel24h), throwsA(isA<DrmProtectedException>()));

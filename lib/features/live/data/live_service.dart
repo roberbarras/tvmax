@@ -34,13 +34,16 @@ class LiveService {
 
   LiveService({required this.client});
 
-  // RTVE protects La 1, its regional feeds and Teledeporte with DRM
-  // (SAMPLE-AES/FairPlay), so they are not offered. Mediaset's ids are the
-  // channel slugs; its eight channels have no DRM.
+  // RTVE's five national channels play clear through the rtvesec feeds (ztnr
+  // answers La 1 and Teledeporte with SAMPLE-AES variants). The regional La 1
+  // feeds are DRM too, so they are not offered. Mediaset's ids are the channel
+  // slugs; its eight channels play clear (no DRM) through cerbero-signed URLs.
   static const channels = [
     LiveChannel(id: '5a6a165a7ed1a834493ebf6a', name: 'Antena 3'),
     LiveChannel(id: '5a6a172c7ed1a834493ebf6b', name: 'laSexta'),
+    LiveChannel(id: '1688877', name: 'La 1', source: ContentSource.rtve),
     LiveChannel(id: '1688885', name: 'La 2', source: ContentSource.rtve),
+    LiveChannel(id: '1712295', name: 'Teledeporte', source: ContentSource.rtve),
     LiveChannel(id: '1694255', name: '24h', source: ContentSource.rtve),
     LiveChannel(id: '5466990', name: 'Clan', source: ContentSource.rtve),
     LiveChannel(id: 'telecinco', name: 'Telecinco', source: ContentSource.mediaset),
@@ -52,6 +55,16 @@ class LiveService {
     LiveChannel(id: 'bemad', name: 'Be Mad', source: ContentSource.mediaset),
     LiveChannel(id: 'mtmad-24h', name: 'mtmad 24h', source: ContentSource.mediaset),
   ];
+
+  // RTVE's idAsset of each national channel. The clear feeds are unified at
+  // rtvelivestream.rtve.es/rtvesec/{slug}/{slug}_main.m3u8 (no token needed).
+  static const _rtveSlugs = {
+    '1688877': 'la1',
+    '1688885': 'la2',
+    '1712295': 'tdp',
+    '1694255': '24h',
+    '5466990': 'clan',
+  };
 
   // Mediaset's per-channel config (mab.mediaset.es). It points to the EPG
   // (programme on air), caronte (the stream list) and gbx, needed to sign a
@@ -130,9 +143,12 @@ class LiveService {
   }
 
   Future<LiveStream> _getRtveStream(LiveChannel channel) async {
-    // ztnr.rtve.es redirects to the CDN; relative variant URLs resolve against the final URL.
+    final slug = _rtveSlugs[channel.id]!;
+    // ztnr answers La 1 and Teledeporte with DRM feeds (_dvr_drm), so the
+    // clear rtvesec ones are used directly. Relative variant URLs resolve
+    // against the final URL of redirects.
     final url = await _resolvePlaylist(
-      Uri.parse('https://ztnr.rtve.es/ztnr/${channel.id}.m3u8'),
+      Uri.parse('https://rtvelivestream.rtve.es/rtvesec/$slug/${slug}_main.m3u8'),
       AppConstants.rtveHeaders,
     );
     LoggerService().debug('[Live] ${channel.name}: ${url.host}');

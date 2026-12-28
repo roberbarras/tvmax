@@ -53,7 +53,7 @@ Elige la versión adecuada para tu dispositivo:
 *   **Todo en un mismo sitio**:
     *   Atresplayer y RTVE mezclados en Programas, Noticias, Series y Documentales, con un buscador para todo el catálogo. Cada proveedor se puede activar o desactivar en Ajustes.
     *   El contenido de RTVE y Mediaset no necesita cuenta. El que tiene DRM se muestra como protegido y nunca se reproduce.
-    *   Directos de Antena 3 y laSexta; La 2, 24h y Clan (RTVE); y Telecinco, Cuatro, Energy, FDF, Divinity, Boing, Be Mad y mtmad 24h (Mediaset).
+    *   Directos de Antena 3 y laSexta; La 1, La 2, Teledeporte, 24h y Clan (RTVE); y Telecinco, Cuatro, Energy, FDF, Divinity, Boing, Be Mad y mtmad 24h (Mediaset).
 *   **Se adapta a la pantalla**: móvil (vertical y horizontal), tableta, televisión con mando y escritorio.
 *   **Descargas Fiables**:
     *   **Reanudación**: si se corta la red o se cierra la app, la descarga continúa por donde iba, y ningún fragmento se salta.
