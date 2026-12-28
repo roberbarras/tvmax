@@ -16,6 +16,11 @@ import 'package:tvflix/features/favorites/presentation/providers/favorites_provi
 import 'package:tvflix/features/player/data/datasources/downloads_local_data_source.dart';
 import 'package:tvflix/features/player/data/picture_in_picture.dart';
 import 'package:tvflix/features/player/domain/entities/download_item.dart';
+import 'package:tvflix/features/live/data/live_guide_service.dart';
+import 'package:tvflix/features/live/data/live_service.dart';
+import 'package:tvflix/features/live/presentation/pages/live_screen.dart';
+import 'package:tvflix/features/live/presentation/providers/live_guide_provider.dart';
+import 'package:tvflix/features/live/presentation/widgets/channel_card.dart';
 import 'package:tvflix/features/player/domain/entities/download_task.dart';
 import 'package:tvflix/features/player/domain/repositories/player_repository.dart';
 import 'package:tvflix/features/player/domain/usecases/download_video.dart';
@@ -98,6 +103,24 @@ class FakePlayer implements PlayerRepository {
   Future<void> discardPartialsExcept(Set<String> ids) async {}
 }
 
+class FakeGuide implements LiveGuideService {
+  @override
+  Future<Map<String, LiveProgram>> load(ContentSource source) async => {
+        for (final (index, channel) in LiveService.channels.where((c) => c.source == source).indexed)
+          if (index != 1) // One channel with nothing known about it.
+            channel.id: LiveProgram(
+              title: source == ContentSource.rtve ? null : 'Un programa con un título larguísimo que no cabe en dos líneas',
+              imageUrl: 'https://img.test/${channel.id}.jpg',
+              isFrame: true,
+              start: DateTime.now().subtract(const Duration(minutes: 30)),
+              end: DateTime.now().add(const Duration(minutes: 30)),
+            ),
+      };
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// The one of the tab bar is not it.
 final settingsList = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(ListView));
 
@@ -118,6 +141,7 @@ void main() {
     final favorites = FavoritesProvider(dbHelper: DatabaseHelper.instance);
     sl.registerSingleton(favorites);
     sl.registerLazySingleton(() => DiagnosticsService());
+    sl.registerFactory(() => LiveGuideProvider(service: FakeGuide()));
     sl.registerFactoryParam<CatalogProvider, ProgramCategory, void>((category, _) => CatalogProvider(
           category: category,
           getPrograms: GetPrograms(FakePrograms()),
@@ -175,6 +199,63 @@ void main() {
       });
     }
   }
+
+  testWidgets('the live channels say what is on, as a list on phones and as a grid elsewhere', (tester) async {
+    for (final (size, view) in [(const Size(390, 844), ListView), (const Size(1366, 768), GridView)]) {
+      await openApp(tester, size);
+      navigation.setTab(AppTab.live);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final screen = find.byType(LiveScreen);
+      expect(find.descendant(of: screen, matching: find.byType(view)), findsOneWidget);
+      expect(find.descendant(of: screen, matching: find.text('Antena 3')), findsOneWidget);
+      expect(find.textContaining('Un programa con un título'), findsWidgets);
+      expect(find.textContaining('Hasta las'), findsWidgets);
+      navigation.setTab(AppTab.programs);
+    }
+  });
+
+  testWidgets('a remote can reach every live channel and the refresh button', (tester) async {
+    await openApp(tester, const Size(880, 540)); // Three columns and the bar below, as on a TV.
+    navigation.setTab(AppTab.live);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    String? focused() {
+      ChannelCard? card;
+      FocusManager.instance.primaryFocus?.context?.visitAncestorElements((element) {
+        if (element.widget case final ChannelCard found) card = found;
+        return card == null;
+      });
+      return card?.channel.id;
+    }
+
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    Focus.of(tester.element(find.descendant(of: find.byType(ChannelCard).first, matching: find.byType(Card))))
+        .requestFocus();
+    await tester.pump();
+    // Like a snake: right along a row, down, left along the next one.
+    final reached = [focused()];
+    for (var row = 0; row < LiveService.channels.length; row++) {
+      for (var i = 0; i < 2; i++) {
+        await press(row.isEven ? LogicalKeyboardKey.arrowRight : LogicalKeyboardKey.arrowLeft);
+        reached.add(focused());
+      }
+      await press(LogicalKeyboardKey.arrowDown);
+      reached.add(focused());
+    }
+    expect(reached.toSet(), containsAll(LiveService.channels.map((c) => c.id)), reason: '$reached');
+
+    for (var i = 0; i < 12; i++) {
+      await press(LogicalKeyboardKey.arrowUp);
+    }
+    expect(focused(), isNull, reason: 'above the first row is the refresh button');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('the bar goes to the side when there is width to spare, keeping the state', (tester) async {
     await openApp(tester, const Size(390, 844));

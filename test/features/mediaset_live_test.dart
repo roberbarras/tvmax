@@ -21,26 +21,18 @@ void main() {
   final telecinco = LiveService.channels.firstWhere((c) => c.id == 'telecinco');
 
   /// Signs for the user-agent that asks, like cerbero does.
-  MockClient mediaset({String media = _media, int cerberoStatus = 200}) {
+  MockClient mediaset({String media = _media, int cerberoStatus = 200, bool hasGuide = true}) {
     String? signedFor;
     return MockClient((request) async {
       final agent = request.headers['user-agent'];
       http.Response json(Object body) => http.Response(jsonEncode(body), 200);
       switch (request.url.host) {
         case 'mab.mediaset.es':
-          return json({
-            'info': {'title': 'Directo Telecinco'},
-            'services': {
-              'program': 'https://epg.test/now',
-              'caronte': 'https://caronte.test/dls',
-              'gbx': 'https://gbx.test/gbx',
-            },
-          });
-        case 'epg.test':
-          return json({'name': 'Informativos'});
-        case 'gbx.test':
-          return json({'gbx': 'g'});
-        case 'caronte.test':
+          expect(request.url.queryParameters['eid'], endsWith('/telecinco'));
+          if (request.url.queryParameters['oid'] == 'jero') return json({'gbx': 'g'});
+          return hasGuide ? json({'name': 'Informativos'}) : http.Response('', 500);
+        case 'caronte.mediaset.es':
+          expect(request.url.path, contains('/telecinco/'));
           return json({
             'bbx': 'b',
             'cerbero': 'https://cerbero.test',
@@ -79,6 +71,12 @@ void main() {
     final headers = AppConstants.headersFor(ContentSource.mediaset, 'session');
     expect(headers.keys, isNot(contains('cookie')));
     expect((await client.get(Uri.parse(stream.url), headers: headers)).statusCode, 200);
+  });
+
+  test('it plays even if the guide does not answer', () async {
+    final stream = await LiveService(client: mediaset(hasGuide: false)).getStream(telecinco);
+    expect(stream.url, contains('high.m3u8'));
+    expect(stream.programTitle, isNull);
   });
 
   test('an encrypted stream is refused', () async {

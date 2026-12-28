@@ -37,7 +37,8 @@ class LiveService {
   // RTVE's five national channels play clear through the rtvesec feeds (ztnr
   // answers La 1 and Teledeporte with SAMPLE-AES variants). The regional La 1
   // feeds are DRM too, so they are not offered. Mediaset's ids are the channel
-  // slugs; its eight channels play clear (no DRM) through cerbero-signed URLs.
+  // slugs; those here play clear (no DRM) through cerbero-signed URLs. The ones
+  // that need a subscription are not offered.
   static const channels = [
     LiveChannel(id: '5a6a165a7ed1a834493ebf6a', name: 'Antena 3'),
     LiveChannel(id: '5a6a172c7ed1a834493ebf6b', name: 'laSexta'),
@@ -53,6 +54,10 @@ class LiveService {
     LiveChannel(id: 'divinity', name: 'Divinity', source: ContentSource.mediaset),
     LiveChannel(id: 'boing', name: 'Boing', source: ContentSource.mediaset),
     LiveChannel(id: 'bemad', name: 'Be Mad', source: ContentSource.mediaset),
+    LiveChannel(id: 'mitele-comedia', name: 'Infinity Comedia', source: ContentSource.mediaset),
+    LiveChannel(id: 'mitele-top-series', name: 'Infinity Top Series', source: ContentSource.mediaset),
+    LiveChannel(id: 'mitele-en-la-calle', name: 'Infinity En la calle', source: ContentSource.mediaset),
+    LiveChannel(id: 'mitele-viajes', name: 'Infinity Viajes', source: ContentSource.mediaset),
     LiveChannel(id: 'mtmad-24h', name: 'mtmad 24h', source: ContentSource.mediaset),
   ];
 
@@ -64,30 +69,6 @@ class LiveService {
     '1712295': 'tdp',
     '1694255': '24h',
     '5466990': 'clan',
-  };
-
-  // Mediaset's per-channel config (mab.mediaset.es). It points to the EPG
-  // (programme on air), caronte (the stream list) and gbx, needed to sign a
-  // stream URL through cerbero. All of them live under the "cuatro" namespace;
-  // Cuatro itself is not in the multi-EPG, so it uses its own config like the
-  // rest. Five is not in the multichannel listing either.
-  static const _mediasetConfigs = {
-    'telecinco':
-        'https://mab.mediaset.es/1.0.0/get?oid=bitban_api&eid=%2Fapi%2Fcms%2Fcuatro%2Fvideos%2FMDSVST20210525_0002%2Fconfig%2Ffinal.json%3Fplatform%3Dmultisite',
-    'cuatro':
-        'https://mab.mediaset.es/1.0.0/get?oid=bitban_api&eid=%2Fapi%2Fcms%2Fcuatro%2Fvideos%2FMDSVST20210525_0003%2Fconfig%2Ffinal.json%3Fplatform%3Dmultisite',
-    'energy':
-        'https://mab.mediaset.es/1.0.0/get?oid=bitban_api&eid=%2Fapi%2Fcms%2Fcuatro%2Fvideos%2FMDSVST20210525_0013%2Fconfig%2Ffinal.json%3Fplatform%3Dmultisite',
-    'fdf':
-        'https://mab.mediaset.es/1.0.0/get?oid=bitban_api&eid=%2Fapi%2Fcms%2Fcuatro%2Fvideos%2FMDSVST20210525_0014%2Fconfig%2Ffinal.json%3Fplatform%3Dmultisite',
-    'divinity':
-        'https://mab.mediaset.es/1.0.0/get?oid=bitban_api&eid=%2Fapi%2Fcms%2Fcuatro%2Fvideos%2FMDSVST20210525_0012%2Fconfig%2Ffinal.json%3Fplatform%3Dmultisite',
-    'boing':
-        'https://mab.mediaset.es/1.0.0/get?oid=bitban_api&eid=%2Fapi%2Fcms%2Fcuatro%2Fvideos%2FMDSVST20210525_0021%2Fconfig%2Ffinal.json%3Fplatform%3Dmultisite',
-    'bemad':
-        'https://mab.mediaset.es/1.0.0/get?oid=bitban_api&eid=%2Fapi%2Fcms%2Fcuatro%2Fvideos%2FMDSVST20210525_0018%2Fconfig%2Ffinal.json%3Fplatform%3Dmultisite',
-    'mtmad-24h':
-        'https://mab.mediaset.es/1.0.0/get?oid=bitban_api&eid=%2Fapi%2Fcms%2Fcuatro%2Fvideos%2FMDSVST20210525_0016%2Fconfig%2Ffinal.json%3Fplatform%3Dmultisite',
   };
 
   // Preferred first: the "legacy" HLS ladder (audio+video muxed, no separate audio/subtitle
@@ -155,29 +136,20 @@ class LiveService {
     return LiveStream(url: url.toString());
   }
 
-  /// Mediaset signs every stream through cerbero. The per-channel config
-  /// points to the EPG (the programme on air, best-effort; the config title is
-  /// the fallback), caronte (the delivery list) and gbx; a POST to cerbero
-  /// with bbx+gbx returns one token per delivery. Outside Spain cerbero and
-  /// the streams answer 403 (codes 4031/4036/4038/40313), which surfaces as
-  /// ServerException(403) and the "¿fuera de España?" message.
+  /// Mediaset signs every stream through cerbero: a POST with the bbx of
+  /// caronte (the delivery list) and gbx returns one token per delivery.
+  /// Outside Spain cerbero and the streams answer 403 (codes
+  /// 4031/4036/4038/40313), which surfaces as ServerException(403) and the
+  /// "¿fuera de España?" message.
   ///
   /// Every playback resolves a fresh URL, so no StreamExpiredException is
   /// needed here.
   Future<LiveStream> _getMediasetStream(LiveChannel channel) async {
-    final config = await _mediasetJson(_mediasetConfigs[channel.id]!);
-    final services = (config['services'] as Map?) ?? const {};
-    final infoTitle = ((config['info'] as Map?)?['title']) as String?;
-
-    // EPG: the programme on air. Best-effort — any failure falls back to the
-    // config title ("Directo Telecinco").
-    final programUrl = services['program'] as String?;
-    final epgName = programUrl == null ? null : await _mediasetProgramName(programUrl);
-
-    final caronteUrl = services['caronte'] as String?;
-    final gbxUrl = services['gbx'] as String?;
-    if (caronteUrl == null || gbxUrl == null) throw ServerException();
-    final [caronte, gbxJson] = await Future.wait([_mediasetJson(caronteUrl), _mediasetJson(gbxUrl)]);
+    final programTitle = _mediasetProgramName(channel);
+    final [caronte, gbxJson] = await Future.wait([
+      _mediasetJson('https://caronte.mediaset.es/delivery/channel/mmc/${channel.id}/multisite/'),
+      _mediasetJson('https://mab.mediaset.es/1.0.0/get?oid=jero&eid=%2Fapi%2Fjero%2Fv3%2Fgbx%2Fmultisite%2F${channel.id}'),
+    ]);
     final bbx = caronte['bbx'] as String?;
     final gbx = gbxJson['gbx'] as String?;
     if (bbx == null || gbx == null) throw ServerException();
@@ -211,7 +183,7 @@ class LiveService {
       if (token == null || token.isEmpty || stream == null || stream.isEmpty) continue;
       final url = await _resolvePlaylist(Uri.parse('$stream?$token'), AppConstants.mediasetHeaders);
       LoggerService().debug('[Live] ${channel.name}: ${url.host}');
-      return LiveStream(url: url.toString(), programTitle: epgName ?? infoTitle);
+      return LiveStream(url: url.toString(), programTitle: await programTitle);
     }
     throw ServerException();
   }
@@ -226,13 +198,18 @@ class LiveService {
     return score;
   }
 
+  /// Where Mediaset says what a channel is showing.
+  static String mediasetEventUrl(String channelId) =>
+      'https://mab.mediaset.es/1.0.0/get?oid=mmc_live&eid=%2Feventv%2F$channelId';
+
   /// The programme on air, or null when the EPG says nothing usable.
-  Future<String?> _mediasetProgramName(String url) async {
+  Future<String?> _mediasetProgramName(LiveChannel channel) async {
     try {
-      final name = (await _mediasetJson(url))['name'] as String?;
+      final event = await _mediasetJson(mediasetEventUrl(channel.id));
+      final name = event['name'] as String?;
       return (name == null || name.trim().isEmpty) ? null : name;
     } catch (_) {
-      return null; // best-effort: the config title is used instead
+      return null; // the channel can be watched without it
     }
   }
 
