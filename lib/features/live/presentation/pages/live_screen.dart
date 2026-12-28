@@ -22,9 +22,7 @@ class _LiveScreenState extends State<LiveScreen> {
   static const _brandColors = {
     '5a6a165a7ed1a834493ebf6a': Color(0xFFE65100), // Antena 3
     '5a6a172c7ed1a834493ebf6b': Color(0xFFAD1457), // laSexta
-    '1688877': Color(0xFFB71C1C), // La 1
     '1688885': Color(0xFF00695C), // La 2
-    '1712295': Color(0xFF43A047), // Teledeporte
     '1694255': Color(0xFFC62828), // 24h
     '5466990': Color(0xFF6A1B9A), // Clan
     'telecinco': Color(0xFF00A651),

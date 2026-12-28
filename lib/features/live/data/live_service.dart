@@ -34,16 +34,13 @@ class LiveService {
 
   LiveService({required this.client});
 
-  // RTVE's five national channels play clear through the rtvesec feeds (ztnr
-  // answers La 1 and Teledeporte with SAMPLE-AES variants). The regional La 1
-  // feeds are DRM too, so they are not offered. Mediaset's ids are the channel
-  // slugs; its eight channels play clear (no DRM) through cerbero-signed URLs.
+  // RTVE protects La 1, its regional feeds and Teledeporte with DRM
+  // (SAMPLE-AES/FairPlay), so they are not offered. Mediaset's ids are the
+  // channel slugs; its eight channels have no DRM.
   static const channels = [
     LiveChannel(id: '5a6a165a7ed1a834493ebf6a', name: 'Antena 3'),
     LiveChannel(id: '5a6a172c7ed1a834493ebf6b', name: 'laSexta'),
-    LiveChannel(id: '1688877', name: 'La 1', source: ContentSource.rtve),
     LiveChannel(id: '1688885', name: 'La 2', source: ContentSource.rtve),
-    LiveChannel(id: '1712295', name: 'Teledeporte', source: ContentSource.rtve),
     LiveChannel(id: '1694255', name: '24h', source: ContentSource.rtve),
     LiveChannel(id: '5466990', name: 'Clan', source: ContentSource.rtve),
     LiveChannel(id: 'telecinco', name: 'Telecinco', source: ContentSource.mediaset),
@@ -55,16 +52,6 @@ class LiveService {
     LiveChannel(id: 'bemad', name: 'Be Mad', source: ContentSource.mediaset),
     LiveChannel(id: 'mtmad-24h', name: 'mtmad 24h', source: ContentSource.mediaset),
   ];
-
-  // RTVE's idAsset of each national channel. The clear feeds are unified at
-  // rtvelivestream.rtve.es/rtvesec/{slug}/{slug}_main.m3u8 (no token needed).
-  static const _rtveSlugs = {
-    '1688877': 'la1',
-    '1688885': 'la2',
-    '1712295': 'tdp',
-    '1694255': '24h',
-    '5466990': 'clan',
-  };
 
   // Mediaset's per-channel config (mab.mediaset.es). It points to the EPG
   // (programme on air), caronte (the stream list) and gbx, needed to sign a
@@ -143,12 +130,9 @@ class LiveService {
   }
 
   Future<LiveStream> _getRtveStream(LiveChannel channel) async {
-    final slug = _rtveSlugs[channel.id]!;
-    // ztnr answers La 1 and Teledeporte with DRM feeds (_dvr_drm), so the
-    // clear rtvesec ones are used directly. Relative variant URLs resolve
-    // against the final URL of redirects.
+    // ztnr.rtve.es redirects to the CDN; relative variant URLs resolve against the final URL.
     final url = await _resolvePlaylist(
-      Uri.parse('https://rtvelivestream.rtve.es/rtvesec/$slug/${slug}_main.m3u8'),
+      Uri.parse('https://ztnr.rtve.es/ztnr/${channel.id}.m3u8'),
       AppConstants.rtveHeaders,
     );
     LoggerService().debug('[Live] ${channel.name}: ${url.host}');
@@ -162,9 +146,8 @@ class LiveService {
   /// the streams answer 403 (codes 4031/4036/4038/40313), which surfaces as
   /// ServerException(403) and the "¿fuera de España?" message.
   ///
-  /// The fastly tokens last ~4h while the akamai ones expire in 3 min, hence
-  /// the preference below; every playback resolves a fresh URL anyway, so no
-  /// StreamExpiredException is needed here.
+  /// Every playback resolves a fresh URL, so no StreamExpiredException is
+  /// needed here.
   Future<LiveStream> _getMediasetStream(LiveChannel channel) async {
     final config = await _mediasetJson(_mediasetConfigs[channel.id]!);
     final services = (config['services'] as Map?) ?? const {};
@@ -193,10 +176,11 @@ class LiveService {
     if (tokensResponse.statusCode != 200) throw ServerException(statusCode: tokensResponse.statusCode);
     final tokens = ((jsonDecode(utf8.decode(tokensResponse.bodyBytes)) as Map)['tokens'] as Map?) ?? const {};
 
-    // Pick the best delivery that has a token. Fastly first (its tokens live
-    // 4h vs akamai's 3 min), then HD, linear ads (the ctv.m3u8 streams; the
-    // csai.m3u8 ones are client-side ads) and peninsula location. DRM sinks to
-    // the bottom. Ties keep caronte's order (stable sort).
+    // Pick the best delivery that has a token. Akamai first: mpv asks for the
+    // playlists with a Range header, and fastly answers those without the token
+    // that every segment needs, so nothing plays. Then HD, linear ads (the
+    // ctv.m3u8 streams; the csai.m3u8 ones are client-side ads) and peninsula
+    // location. DRM sinks to the bottom. Ties keep caronte's order (stable sort).
     final dls = ((caronte['dls'] as List?) ?? const []).whereType<Map>().toList();
     final ranked = [
       for (final (index, dl) in dls.indexed) (_dlScore(dl), index, dl),
@@ -218,7 +202,7 @@ class LiveService {
 
   static int _dlScore(Map dl) {
     var score = 0;
-    if (dl['cdn'] == 'fastly') score += 8;
+    if (dl['cdn'] == 'akamai') score += 8;
     if (dl['quality'] == 'hd') score += 4;
     if (dl['adtype'] == 'linear') score += 2;
     if (dl['location'] == 'peninsula') score += 1;

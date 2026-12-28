@@ -30,12 +30,14 @@ class AppConstants {
     'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0',
   };
 
-  // Mediaset needs no account and no cookie. mab/caronte/cerbero accept the
-  // default Dart user-agent (verified), so only the origin headers go here:
-  // cerbero answers 403 {"code":4031} when the Origin is not mediaset.es.
+  // Mediaset needs no account and no cookie. cerbero answers 403 {"code":4031}
+  // when the Origin is not mediaset.es, and the stream it signs only opens with
+  // the user-agent that asked for it: without one here, Dart and mpv would each
+  // send their own and the player would get a 403.
   static const Map<String, String> mediasetHeaders = {
     'origin': 'https://www.mediaset.es',
     'referer': 'https://www.mediaset.es/',
+    'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0',
   };
 
   static const String rtveApiBaseUrl = 'https://www.rtve.es/api';
