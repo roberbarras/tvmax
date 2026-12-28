@@ -188,23 +188,27 @@ void main() {
     expect(find.text('rtve'), findsOneWidget);
   });
 
-  testWidgets('both providers share a tab, and Ajustes turns one off', (tester) async {
+  testWidgets('every provider shares a tab, and Ajustes turns them off', (tester) async {
     await openApp(tester, const Size(1366, 768));
     expect(find.textContaining('Atresplayer 0'), findsOneWidget);
     expect(find.textContaining('RTVE 0'), findsOneWidget);
+    expect(find.textContaining('Mediaset 0'), findsOneWidget);
 
     navigation.setTab(AppTab.settings);
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.widgetWithText(SwitchListTile, 'RTVE'));
     await tester.pump();
     await tester.tap(find.widgetWithText(SwitchListTile, 'Atresplayer'));
+    await tester.pump();
+    // The last one stays: with none there would be nothing to watch.
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Mediaset'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(settings.enabledSources, {ContentSource.atresplayer});
+    expect(settings.enabledSources, {ContentSource.mediaset});
     expect(find.textContaining('al menos un proveedor'), findsOneWidget);
 
     navigation.setTab(AppTab.programs);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('Atresplayer 0'), findsOneWidget);
+    expect(find.textContaining('Mediaset 0'), findsOneWidget);
     expect(find.textContaining('RTVE 0'), findsNothing);
   });
 

@@ -23,8 +23,11 @@ class EpisodesRepositoryImpl implements EpisodesRepository {
     int page = 0,
     ContentSource source = ContentSource.atresplayer,
   }) async {
+    // Mediaset only offers live channels: it has no catalog data source.
+    final dataSource = remoteDataSources[source];
+    if (dataSource == null) return const Right([]);
     try {
-      final remoteEpisodes = await remoteDataSources[source]!.getEpisodes(formatId, page: page);
+      final remoteEpisodes = await dataSource.getEpisodes(formatId, page: page);
       await localDataSource.cacheEpisodes(remoteEpisodes, formatId);
       return Right(remoteEpisodes);
     } catch (e) {
@@ -47,8 +50,10 @@ class EpisodesRepositoryImpl implements EpisodesRepository {
     String contentId, {
     ContentSource source = ContentSource.atresplayer,
   }) async {
+    final dataSource = remoteDataSources[source];
+    if (dataSource == null) return const Left(ServerFailure('Este vídeo ya no está disponible', 404));
     try {
-      final url = await remoteDataSources[source]!.getStreamingUrl(contentId);
+      final url = await dataSource.getStreamingUrl(contentId);
       return Right(url);
     } on DrmProtectedException {
       return const Left(DrmProtectedFailure());

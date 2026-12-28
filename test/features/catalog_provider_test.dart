@@ -14,6 +14,7 @@ import 'package:tvflix/features/settings/presentation/providers/settings_provide
 
 const atres = ContentSource.atresplayer;
 const rtve = ContentSource.rtve;
+const mediaset = ContentSource.mediaset;
 
 Program program(ContentSource source, String title) => Program(
       id: title,
@@ -74,6 +75,8 @@ void main() {
       rtve: [
         [for (final t in ['R1', 'R2']) program(rtve, t)],
       ],
+      // Mediaset has no catalog: an empty last page changes nothing.
+      mediaset: [[]],
     });
   });
 
@@ -91,7 +94,7 @@ void main() {
     final c = catalog();
     await c.load();
     expect(titles(c), ['A1', 'R1', 'A2', 'A3', 'R2', 'A4', 'A5']);
-    expect(repository.calls, [(atres, 0), (rtve, 0), (atres, 1)]);
+    expect(repository.calls, [(atres, 0), (rtve, 0), (mediaset, 0), (atres, 1)]);
   });
 
   test('a disabled provider disappears and comes back when enabled', () async {
@@ -110,6 +113,7 @@ void main() {
 
   test('the last provider cannot be disabled, and the choice is remembered', () async {
     expect(await settings.setSourceEnabled(atres, false), isTrue);
+    expect(await settings.setSourceEnabled(mediaset, false), isTrue);
     expect(await settings.setSourceEnabled(rtve, false), isFalse);
     final reopened = SettingsProvider(sharedPreferences: await SharedPreferences.getInstance());
     await reopened.loadSettings();
@@ -123,7 +127,7 @@ void main() {
     expect(titles(c), ['R1', 'R2']);
     expect(c.failures.keys, [atres]);
     expect(c.isLoading, isFalse);
-    expect(repository.calls, hasLength(2));
+    expect(repository.calls, hasLength(3));
 
     repository.broken.clear();
     await c.load();
@@ -137,7 +141,7 @@ void main() {
     repository.broken.addAll(ContentSource.values);
     await c.load(refresh: true);
     expect(titles(c), hasLength(7));
-    expect(c.failures, hasLength(2));
+    expect(c.failures, hasLength(3));
   });
 
   test('the search covers every page and ignores accents', () async {

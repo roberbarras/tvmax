@@ -3,7 +3,8 @@
 /// The enum name is what gets stored in the database, so don't rename values.
 enum ContentSource {
   atresplayer('Atresplayer'),
-  rtve('RTVE');
+  rtve('RTVE'),
+  mediaset('Mediaset');
 
   final String label;
 
