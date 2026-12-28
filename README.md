@@ -1,4 +1,4 @@
-# TVMax (Cliente No Oficial de Atresplayer y RTVE)
+# TVMax (Cliente No Oficial de Atresplayer, RTVE y Mediaset)
 
 ![Flutter](https://img.shields.io/badge/Flutter-02569B?style=for-the-badge&logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-0175C2?style=for-the-badge&logo=dart&logoColor=white)
@@ -52,8 +52,8 @@ Elige la versión adecuada para tu dispositivo:
     *   **Gestión de Memoria**: Carga de imágenes optimizada para reducir el consumo de RAM.
 *   **Todo en un mismo sitio**:
     *   Atresplayer y RTVE mezclados en Programas, Noticias, Series y Documentales, con un buscador para todo el catálogo. Cada proveedor se puede activar o desactivar en Ajustes.
-    *   El contenido de RTVE no necesita cuenta. El que tiene DRM se muestra como protegido y nunca se reproduce.
-    *   Directos de Antena 3, laSexta, 24h y Clan.
+    *   El contenido de RTVE y Mediaset no necesita cuenta. El que tiene DRM se muestra como protegido y nunca se reproduce.
+    *   Directos de Antena 3 y laSexta; La 1, La 2, Teledeporte, 24h y Clan (RTVE); y Telecinco, Cuatro, Energy, FDF, Divinity, Boing, Be Mad y mtmad 24h (Mediaset).
 *   **Se adapta a la pantalla**: móvil (vertical y horizontal), tableta, televisión con mando y escritorio.
 *   **Descargas Fiables**:
     *   **Reanudación**: si se corta la red o se cierra la app, la descarga continúa por donde iba, y ningún fragmento se salta.

@@ -6,7 +6,7 @@ Este manual detalla todas las funcionalidades, configuración y solución de pro
 
 ## 1. Introducción
 
-TVMax es un cliente no oficial de código abierto para Atresplayer y RTVE. Su objetivo es ofrecer una experiencia rápida, sin publicidad y privada, permitiendo descargar contenido para verlo offline en cualquier lugar.
+TVMax es un cliente no oficial de código abierto para Atresplayer, RTVE y Mediaset. Su objetivo es ofrecer una experiencia rápida, sin publicidad y privada, permitiendo descargar contenido para verlo offline en cualquier lugar.
 
 ---
 
@@ -87,8 +87,8 @@ Para acceder a capítulos completos, contenido Premium o evitar restricciones ge
 *   **Barra de navegación:** Programas, Directo, Noticias, Series, Documentales, Favoritos, Descargas y Ajustes. Está abajo en los móviles y a la izquierda en pantallas anchas. Mantén pulsada una sección para moverla.
 *   **Proveedores:** Los programas de Atresplayer y RTVE aparecen mezclados, con una etiqueta que indica de dónde es cada uno. En **Ajustes > Proveedores** puedes ocultar el que no uses.
 *   **Buscador:** Busca en todas las secciones; primero salen los resultados de la que tienes abierta.
-*   **RTVE:** No necesita cuenta ni cookie. Los episodios que RTVE marca como protegidos (DRM) no se pueden ver ni descargar.
-*   **Directo:** Antena 3, laSexta, 24h y Clan. La 1, La 2 y Teledeporte no están disponibles porque sus directos usan DRM.
+*   **RTVE y Mediaset:** No necesitan cuenta ni cookie. Los episodios que RTVE marca como protegidos (DRM) no se pueden ver ni descargar. Mediaset solo aporta canales en directo (no tiene catálogo a la carta).
+*   **Directo:** Antena 3 y laSexta; La 1, La 2, Teledeporte, 24h y Clan (RTVE); y Telecinco, Cuatro, Energy, FDF, Divinity, Boing, Be Mad y mtmad 24h (Mediaset). Los directos con DRM no se ofrecen.
 *   **Favoritos:** Utiliza el icono del corazón en la ficha de cualquier contenido para añadirlo a tu lista de seguimiento.
 
 ### Reproductor
@@ -133,6 +133,7 @@ La aplicación incluye un "Modo Eco" automático para equipos con recursos limit
 ### Error "Video no disponible" o Bloqueo Geográfico
 *   **Causa:** La cookie de sesión ha caducado o la cuenta no tiene permisos para ese contenido específico.
 *   **Solución:** Repite el proceso de obtención de la cookie en el navegador y actualízala en los Ajustes de la aplicación.
+*   Los directos de Mediaset están restringidos a España: fuera de ella el canal avisa de que no está disponible (¿fuera de España?).
 
 ### Una descarga falla o algo no funciona
 1.  Comprueba que **Ajustes > Diagnóstico > Guardar registros** está activado (lo está de serie) y repite lo que falla.

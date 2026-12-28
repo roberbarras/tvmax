@@ -15,6 +15,7 @@ abstract final class AppColors {
   static Color source(ContentSource source) => switch (source) {
         ContentSource.atresplayer => const Color(0xFFE65100),
         ContentSource.rtve => const Color(0xFFC8102E),
+        ContentSource.mediaset => const Color(0xFF00A651),
       };
 }
 
