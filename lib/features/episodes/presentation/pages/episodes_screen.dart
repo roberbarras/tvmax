@@ -24,6 +24,10 @@ class EpisodesScreen extends StatefulWidget {
 class _EpisodesScreenState extends State<EpisodesScreen> {
   late final _actions = EpisodeActions(widget.program);
 
+  /// Which videos are listed when some play here and others only at the
+  /// provider's. Null until there are any.
+  bool? _outside;
+
   Program get _program => widget.program;
 
   @override
@@ -68,7 +72,7 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
         slivers: [
           SliverToBoxAdapter(child: _ProgramHeader(_program)),
           if (provider.episodes.isNotEmpty)
-            _buildEpisodes(provider)
+            ..._buildEpisodes(provider)
           else
             SliverFillRemaining(
               hasScrollBody: false,
@@ -83,7 +87,28 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
     );
   }
 
-  Widget _buildEpisodes(EpisodesProvider provider) {
+  List<Widget> _buildEpisodes(EpisodesProvider provider) {
+    // Two lists instead of one: the other seasons are still arriving, and in a
+    // single one they would push down what is being looked at.
+    final here = [for (final e in provider.episodes) if (!e.isWatchedOutside) e];
+    final outside = [for (final e in provider.episodes) if (e.isWatchedOutside) e];
+    final showOutside = _outside ??= here.isEmpty;
+    return [
+      if (outside.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _WhereToWatch(
+            provider: _program.source.label,
+            here: here.length,
+            outside: outside.length,
+            showOutside: showOutside,
+            onChanged: (value) => setState(() => _outside = value),
+          ),
+        ),
+      _buildGrid(provider, showOutside ? outside : here),
+    ];
+  }
+
+  Widget _buildGrid(EpisodesProvider provider, List<Episode> episodes) {
     final downloads = context.watch<DownloadsProvider>();
     return SliverSafeArea(
       top: false,
@@ -97,9 +122,9 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
           ),
-          itemCount: provider.episodes.length,
+          itemCount: episodes.length,
           itemBuilder: (context, index) {
-            final Episode episode = provider.episodes[index];
+            final episode = episodes[index];
             final download = downloads.downloadFor(episode.id);
             provider.checkAvailability(episode);
             return EpisodeTile(
@@ -113,6 +138,57 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// Chooses between the videos that play in TVMax and the ones that only do at
+/// the provider's, or says that all of them are of the second kind.
+class _WhereToWatch extends StatelessWidget {
+  final String provider;
+  final int here;
+  final int outside;
+  final bool showOutside;
+  final ValueChanged<bool> onChanged;
+
+  const _WhereToWatch({
+    required this.provider,
+    required this.here,
+    required this.outside,
+    required this.showOutside,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (here > 0)
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final (value, label) in [(false, 'Se ven aquí ($here)'), (true, 'En $provider ($outside)')])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: showOutside == value,
+                    onSelected: (_) => onChanged(value),
+                  ),
+              ],
+            ),
+          if (showOutside)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text(
+                'Los episodios completos solo se pueden ver en la web o la app de $provider. Al elegir uno se abre allí.',
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -11,6 +11,8 @@ class EpisodeModel extends Episode {
     super.publishDate,
     super.source,
     super.drmProtected,
+    super.needsSubscription,
+    super.webUrl,
   });
 
   factory EpisodeModel.fromJson(Map<String, dynamic> json) {
@@ -45,6 +47,8 @@ class EpisodeModel extends Episode {
       publishDate: row['publishDate'] as int?,
       source: ContentSource.fromName(row['source'] as String?),
       drmProtected: row['drmProtected'] == 1,
+      needsSubscription: row['needsSubscription'] == 1,
+      webUrl: row['webUrl'] as String?,
     );
   }
 
@@ -78,6 +82,8 @@ class EpisodeModel extends Episode {
       'publishDate': publishDate,
       'source': source.name,
       'drmProtected': drmProtected ? 1 : 0,
+      'needsSubscription': needsSubscription ? 1 : 0,
+      'webUrl': webUrl,
     };
   }
 }

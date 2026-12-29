@@ -40,9 +40,12 @@ class AppConstants {
     'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0',
   };
 
-  // Mediaset Infinity's on-demand catalog: a Next.js site whose pages carry
-  // their metadata as JSON-LD. No public API (see docs/mediaset_content_research.md).
+  // Mediaset Infinity, the on-demand site. The catalog and the videos of each
+  // program come in the data of its pages, and the streams from the service its
+  // player asks (see docs/mediaset_content_research.md).
   static const String mediasetInfinityBaseUrl = 'https://www.mediasetinfinity.es';
+  static const String mediasetServicesBaseUrl = 'https://services-ott-prod-fe.mediaset.net/esp';
+  static const String mediasetImagesBaseUrl = 'https://img-prod-api2.mediasetplay.mediaset.it/api/images';
 
   static const String rtveApiBaseUrl = 'https://www.rtve.es/api';
   // "Medio" 850 is television: it leaves out the radio and podcast programs.

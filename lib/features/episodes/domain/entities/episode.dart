@@ -12,6 +12,13 @@ class Episode extends Equatable {
   /// The provider marks this episode as DRM-protected: it is listed but never played.
   final bool drmProtected;
 
+  /// The provider only offers it to its subscribers.
+  final bool needsSubscription;
+
+  /// Where the provider offers this episode to anyone, to open it there when
+  /// TVMax can't play it. Null when there is no such place.
+  final String? webUrl;
+
   const Episode({
     required this.id,
     required this.title,
@@ -21,8 +28,14 @@ class Episode extends Equatable {
     this.publishDate,
     this.source = ContentSource.atresplayer,
     this.drmProtected = false,
+    this.needsSubscription = false,
+    this.webUrl,
   });
 
+  /// It can only be watched at the provider's.
+  bool get isWatchedOutside => webUrl != null && (drmProtected || needsSubscription);
+
   @override
-  List<Object?> get props => [id, title, description, imageUrl, duration, publishDate, source, drmProtected];
+  List<Object?> get props =>
+      [id, title, description, imageUrl, duration, publishDate, source, drmProtected, needsSubscription, webUrl];
 }

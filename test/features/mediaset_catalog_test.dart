@@ -6,134 +6,192 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tvflix/core/entities/content_source.dart';
 import 'package:tvflix/core/error/exceptions.dart';
+import 'package:tvflix/core/utils/next_data.dart';
 import 'package:tvflix/features/episodes/data/datasources/mediaset_episodes_remote_data_source.dart';
 import 'package:tvflix/features/episodes/data/models/episode_model.dart';
 import 'package:tvflix/features/programs/data/datasources/mediaset_programs_remote_data_source.dart';
 import 'package:tvflix/features/programs/data/models/program_model.dart';
 import 'package:tvflix/features/programs/domain/entities/program_category.dart';
 
-// Fixtures: trimmed pages of Mediaset Infinity captured on 2026-12-28.
+// Fixtures: rows cut from pages of Mediaset Infinity captured on 2026-12-29.
 String fixture(String name) => File('test/fixtures/mediaset/$name').readAsStringSync();
 
-const _base = 'https://img-prod-api2.mediasetplay.mediaset.it/api/images';
+const _site = 'https://www.mediasetinfinity.es';
+const _images = 'https://img-prod-api2.mediasetplay.mediaset.it/api/images';
+
+/// A page of the site with these rows of data.
+String page(List<String> rows) =>
+    '<html><script>self.__next_f.push(${jsonEncode([1, rows.join()])})</script></html>';
+
+String row(Object data) => '1a:${jsonEncode(data)}\n';
+
+http.Response utf8Response(String body, [int status = 200]) => http.Response.bytes(utf8.encode(body), status);
 
 void main() {
-  group('Mediaset programs (program page JSON-LD)', () {
-    final program = MediasetProgramsRemoteDataSource.parseProgramPage(
-      fixture('program.html'),
-      id: 'programas-tv/el-programa-de-ana-rosa',
-    )!;
+  group('Data of a page', () {
+    List<Object?> names(String html) {
+      final found = <Object?>[];
+      NextData.visitObjects(html, (o) => found.add(o['name']));
+      return found;
+    }
 
-    test('maps the TVSeries block, minus the site suffix', () {
-      expect(program.title, 'El programa de Ana Rosa 2026');
-      expect(program.channel, 'Mediaset');
-      expect(program.source, ContentSource.mediaset);
-      expect(program.description, startsWith('Espacio que analiza cada mañana'));
+    test('joins the pieces, wherever they were cut', () {
+      final data = row({'name': 'uno', 'in': [{'name': 'dos'}]}) + row([{'name': 'tres «ñ»'}]);
+      final html = [
+        for (final piece in [data.substring(0, 9), data.substring(9, 30), data.substring(30)])
+          '<script>self.__next_f.push(${jsonEncode([1, piece])})</script>',
+      ].join();
+      expect(names(html), ['uno', 'dos', 'tres «ñ»']);
     });
 
-    test('the genre decides the section', () {
-      // «Actualidad» is news.
-      expect(program.categoryId, ProgramCategory.news.idFor(ContentSource.mediaset));
+    test('a long text ends where its length says, without a new line', () {
+      const text = 'Año nuevo\n2b:{"name":"no es un dato"}\n';
+      final length = utf8.encode(text).length.toRadixString(16);
+      expect(names(page([row({'name': 'uno'}), '2a:T$length,$text', row({'name': 'dos'})])), ['uno', 'dos']);
     });
 
-    test('rebuilds both posters from the id of the image API', () {
-      expect(
-        program.imageUrlHorizontal,
-        '$_base/mse/v5/esp/MS000000111888/image_header_poster/640/336',
-      );
-      expect(
-        program.imageUrlVertical,
-        '$_base/mse/v5/esp/MS000000111888/image_vertical/400/600',
-      );
-    });
-
-    test('a page without a TVSeries yields no program', () {
-      expect(MediasetProgramsRemoteDataSource.parseProgramPage('<p>hola</p>', id: 'x/y'), isNull);
-    });
-
-    test('genres map to sections, and unknown ones fall back to the section of the page', () {
-      ProgramCategory? categoryOf(String? genre, {String id = 'programas-tv/x'}) => ProgramCategory.of(
-            MediasetProgramsRemoteDataSource.parseProgramPage(
-              '<script type="application/ld+json">{"@type":"TVSeries","name":"X | Mediaset Infinity",'
-              '"genre":${genre == null ? 'null' : '"$genre"'}}</script>',
-              id: id,
-            )!,
-          );
-
-      expect(categoryOf('Actualidad'), ProgramCategory.news);
-      expect(categoryOf('Telenovela'), ProgramCategory.series);
-      expect(categoryOf('Reportajes'), ProgramCategory.documentaries);
-      // «Reality» maps to nothing: the section of the page decides.
-      expect(categoryOf('Reality', id: 'series-online/x'), ProgramCategory.series);
-      expect(categoryOf(null, id: 'informativos/x'), ProgramCategory.news);
-      expect(categoryOf('Reality'), ProgramCategory.programs);
-    });
-
-    test('a program without a poster has no images', () {
-      final p = MediasetProgramsRemoteDataSource.parseProgramPage(
-        '<script type="application/ld+json">{"@type":"TVSeries","name":"Sin póster"}</script>',
-        id: 'programas-tv/x',
-      )!;
-      expect(p.imageUrlHorizontal, isNull);
-      expect(p.imageUrlVertical, isNull);
-    });
-
-    test('survives the database round trip with its source', () {
-      expect(ProgramModel.fromDb(program.toJson()), program);
+    test('whatever is not data is skipped', () {
+      expect(names('<p>hola</p>'), isEmpty);
+      expect(names('<script>self.__next_f.push([0])</script><script>self.__next_f.push(roto)</script>'), isEmpty);
+      expect(names(page(['sin separador\n', '1b:I["modulo"]\n', '1c:{roto\n', '1d:Txyz,\n', row({'name': 'uno'})])), ['uno']);
     });
   });
 
-  group('Mediaset episodes (program page cards)', () {
-    final episodes = MediasetEpisodesRemoteDataSource.parseEpisodes(fixture('program.html'));
+  group('Mediaset programs', () {
+    final programs = MediasetProgramsRemoteDataSource.parseCollection(fixture('collection.html'));
+    ProgramModel named(String id) => programs.firstWhere((p) => p.id == id);
 
-    test('lists the full episodes, in the order the site shows them', () {
-      expect(
-        episodes.map((e) => e.id),
-        [
-          'programas-tv/el-programa-de-ana-rosa/2026/episodios/programa-5082-40_021024429/player/',
-          'programas-tv/el-programa-de-ana-rosa/2026/episodios/programa-5080-40_020984537/player/',
-          'programas-tv/el-programa-de-ana-rosa/2026/episodios/programa-5081-40_020993989/player/',
-        ],
-      );
-      expect(episodes.every((e) => e.source == ContentSource.mediaset), isTrue);
+    test('lists the programs of a collection, in its order', () {
+      expect(programs.map((p) => p.id).take(3),
+          ['programas-tv/supervivientes', 'programas-tv/la-mirada-critica', 'programas-tv/callejeros']);
     });
 
-    test('the «Último episodio» promo does not duplicate its episode', () {
-      // The same href appears twice on the page: the card with the image wins.
-      final latest = episodes.first;
-      expect(latest.title, '28/12/2026');
-      expect(latest.description, startsWith('Donald Trump ha lanzado varios misiles'));
-      expect(latest.duration, '128 min');
-      expect(latest.publishDate, DateTime(2026, 12, 28).millisecondsSinceEpoch);
-      expect(latest.imageUrl, contains('image_keyframe_poster/640/360'));
-      expect(latest.imageUrl, isNot(contains('?r=')));
+    test('with their title, description and pictures', () {
+      final program = named('programas-tv/supervivientes');
+      expect(program.title, 'Supervivientes');
+      expect(program.description, startsWith('Jorge Javier Vázquez'));
+      expect(program.imageUrlHorizontal, '$_images/mse/v5/esp/MS000000111672/image_header_poster/640/336');
+      expect(program.imageUrlVertical, '$_images/mse/v5/esp/MS000000111672/image_vertical/400/600');
+      expect(program.source, ContentSource.mediaset);
     });
 
-    test('cards carry their date, channel and duration as metadata', () {
-      final older = episodes[1];
-      expect(older.title, '23/12/2026');
-      expect(older.description, startsWith('‘El programa de Ana Rosa’ analiza'));
-      expect(older.duration, '132 min');
-      expect(older.publishDate, DateTime(2026, 12, 23).millisecondsSinceEpoch);
-
-      expect(episodes[2].title, '24/12/2026');
+    test('each one in its section', () {
+      expect({for (final p in programs) p.id.split('/').last: ProgramCategory.of(p)}, {
+        'supervivientes': ProgramCategory.programs,
+        'la-mirada-critica': ProgramCategory.news,
+        'callejeros': ProgramCategory.documentaries,
+        'la-que-se-avecina': ProgramCategory.series,
+        'hospital-central': ProgramCategory.series,
+        'informativos-telecinco': ProgramCategory.news,
+      });
     });
 
-    test('cards without a date fall back to the episode number', () {
-      const html = '<a href="/series-online/x/temporada-1/episodios/episodio-3-abc/player/">'
-          '<span>Sin fecha en la tarjeta</span></a>';
-      final e = MediasetEpisodesRemoteDataSource.parseEpisodes(html).single;
-      expect(e.title, 'Episodio 3');
-      expect(e.publishDate, isNull);
-      expect(e.duration, isNull);
+    test('the ones that need a subscription as a whole are left out', () {
+      expect(fixture('collection.html'), contains('AContraPlus'));
+      expect(programs, hasLength(6));
     });
 
-    test('programs without full episodes list all their videos', () {
-      const html = '<a href="/programas-tv/x/2026/top-videos/ada-colau-critica-a-cayetana-40_020990906/player/">'
-          '<img src="https://img-prod-api2.mediasetplay.mediaset.it/api/images/mp/v5/esp/MD1/image_keyframe_poster/240/136?r=a"/></a>';
-      final videos = MediasetEpisodesRemoteDataSource.parseEpisodes(html);
-      expect(videos, hasLength(1));
-      expect(videos.single.title, 'Ada colau critica a cayetana');
+    test('the section of the site says more than the genre', () {
+      ProgramCategory of(String section, String? genre) => ProgramCategory.fromMediaset(section: section, genre: genre);
+      expect(of('series-online', 'Actualidad'), ProgramCategory.series);
+      expect(of('mtmad', 'Actualidad'), ProgramCategory.programs);
+      expect(of('informativos', null), ProgramCategory.news);
+      expect(of('programas-tv', 'reportajes'), ProgramCategory.documentaries);
+      expect(of('programas-tv', 'Dating Show'), ProgramCategory.programs);
+      expect(of('programas-tv', null), ProgramCategory.programs);
+    });
+
+    test('survives the database round trip with its source', () {
+      for (final p in programs) {
+        expect(ProgramModel.fromDb(p.toJson()), p);
+      }
+    });
+
+    /// Serves a sitemap with two collections and one that is of no use.
+    MediasetProgramsRemoteDataSource catalog(Map<String, int> requests, {bool Function(String path)? fails}) =>
+        MediasetProgramsRemoteDataSource(client: MockClient((request) async {
+          final path = request.url.path;
+          requests.update(path, (n) => n + 1, ifAbsent: () => 1);
+          if (fails?.call(path) ?? false) return http.Response('', 503);
+          return switch (path) {
+            '/sitemapListingPages_0.xml' => utf8Response('<urlset>'
+                '<url><loc>$_site/explorar/cine-en-alquiler_e1</loc></url>'
+                '<url><loc>$_site/explorar/todas-las-series_e2</loc></url>'
+                '<url><loc>$_site/explorar/todos-los-programas_e3</loc></url>'
+                '<url><loc>$_site/explorar/todos-los-programas_e3</loc></url></urlset>'),
+            '/explorar/todos-los-programas_e3' || '/explorar/todas-las-series_e2' => utf8Response(fixture('collection.html')),
+            _ => http.Response('', 404),
+          };
+        }));
+
+    test('the whole catalog is read once, also when every section asks at the same time', () async {
+      final requests = <String, int>{};
+      final source = catalog(requests);
+      final sections = await Future.wait(ProgramCategory.values.map((c) => source.getPrograms(category: c)));
+      expect(sections.map((s) => s.programs.length), [1, 2, 2, 1]);
+      expect(sections.every((s) => s.isLast), isTrue);
+      expect(requests, {
+        '/sitemapListingPages_0.xml': 1,
+        '/explorar/todos-los-programas_e3': 1,
+        '/explorar/todas-las-series_e2': 1,
+      });
+      expect((await source.getPrograms(category: ProgramCategory.news, page: 1)).programs, isEmpty);
+
+      await source.getPrograms(category: ProgramCategory.news, refresh: true);
+      expect(requests['/sitemapListingPages_0.xml'], 2);
+    });
+
+    test('a collection that fails does not take the others with it', () async {
+      final source = catalog({}, fails: (path) => path.contains('todas-las-series'));
+      expect((await source.getPrograms(category: ProgramCategory.news)).programs, hasLength(2));
+    });
+
+    test('a failure reaches the repository and is not remembered', () async {
+      var down = true;
+      final source = catalog({}, fails: (_) => down);
+      await expectLater(source.getPrograms(category: ProgramCategory.news), throwsA(isA<ServerException>()));
+      down = false;
+      expect((await source.getPrograms(category: ProgramCategory.news)).programs, hasLength(2));
+    });
+
+    test('with nothing readable in the collections, the saved catalog has to stand in', () async {
+      final source = catalog({}, fails: (path) => path.startsWith('/explorar'));
+      await expectLater(source.getPrograms(category: ProgramCategory.news), throwsA(isA<ServerException>()));
+    });
+  });
+
+  group('Mediaset videos', () {
+    const program = 'programas-tv/first-dates';
+    final (:episodes, :otherSeasons) = MediasetEpisodesRemoteDataSource.parseProgramPage(fixture('program.html'), program);
+
+    test('what plays here goes first, and only the videos of the program', () {
+      expect(episodes.map((e) => (e.isWatchedOutside, e.needsSubscription, e.drmProtected)), [
+        (false, false, false), // A clip.
+        (true, true, true), // Next week's episode, for subscribers.
+        (true, false, true), // An episode for anyone.
+      ]);
+    });
+
+    test('each video comes with everything the list shows', () {
+      final clip = episodes.first;
+      expect(clip.id, startsWith('MD'));
+      expect(clip.title, isNotEmpty);
+      expect(clip.description, isNotEmpty);
+      expect(clip.duration, endsWith('min'));
+      expect(DateTime.fromMillisecondsSinceEpoch(clip.publishDate!).year, 2026);
+      expect(clip.imageUrl, '$_images/mp/v5/esp/${clip.id}/image_keyframe_poster/640/360');
+      expect(clip.webUrl, allOf(startsWith('$_site/$program/'), endsWith('/player/')));
+      expect(clip.source, ContentSource.mediaset);
+    });
+
+    test('numbers and dates of the description are only text', () {
+      final e = MediasetEpisodesRemoteDataSource.parseProgramPage(
+        page([row({'__typename': 'VideoItem', 'guid': 'MD1', 'url': '$_site/s/x/t1/clip/player/', 'cardTitle': 'Cap. 3',
+          'editorialType': 'Clip', 'duration': 45, 'description': 'Tras 20 minutos, el 23/02/1981 cambia todo.'})]),
+        's/x',
+      ).episodes.single;
+      expect((e.title, e.duration, e.publishDate), ('Cap. 3', '45 s', null));
+      expect(e.description, 'Tras 20 minutos, el 23/02/1981 cambia todo.');
     });
 
     test('survives the database round trip', () {
@@ -141,169 +199,118 @@ void main() {
         expect(EpisodeModel.fromDb(e.toJson()), e);
       }
     });
-  });
 
-  group('Mediaset streams (player page VideoObject)', () {
-    test('reads the stream URL and the subscription flag', () {
-      final video = MediasetEpisodesRemoteDataSource.parseVideoObject(fixture('player.html'))!;
-      expect(video.url, 'https://link-ott-prod.mediaset.net/finder/esp/M510006700505900');
-      expect(video.premium, isFalse);
+    test('knows the other seasons', () {
+      expect(otherSeasons, ['$_site/$program/temporada-7']);
     });
 
-    test('a page without a VideoObject has no stream', () {
-      expect(MediasetEpisodesRemoteDataSource.parseVideoObject('<p>hola</p>'), isNull);
-    });
-
-    MediasetEpisodesRemoteDataSource client(Map<String, Object>? video, {int status = 200}) =>
-        MediasetEpisodesRemoteDataSource(
-          client: MockClient((request) async {
-            if (status != 200) return http.Response('', status);
-            final body = video == null ? '<p>nada</p>' : '<script type="application/ld+json">${jsonEncode(video)}</script>';
-            return http.Response(body, 200);
-          }),
-        );
-
-    test('getStreamingUrl returns the finder URL of the episode', () async {
-      final url = await client({'@type': 'VideoObject', 'contentUrl': 'https://finder.test/esp/M1'}).getStreamingUrl('programas-tv/x/2026/episodios/e1/player');
-      expect(url, 'https://finder.test/esp/M1');
-    });
-
-    test('a premium episode is refused', () async {
-      await expectLater(
-        client({'@type': ['VideoObject'], 'contentUrl': 'https://finder.test/esp/M1', 'requiresSubscription': true})
-            .getStreamingUrl('e1'),
-        throwsA(isA<PremiumContentException>()),
-      );
-    });
-
-    test('a withdrawn episode or a broken page is a server error', () async {
-      await expectLater(client(null).getStreamingUrl('e1'), throwsA(isA<ServerException>()));
-      await expectLater(client({'@type': 'VideoObject'}, status: 500).getStreamingUrl('e1'),
-          throwsA(isA<ServerException>().having((e) => e.statusCode, 'statusCode', 500)));
-    });
-
-    test('the program page lists every episode at once: there is no second page', () async {
-      final source = MediasetEpisodesRemoteDataSource(
-        client: MockClient((_) async => http.Response.bytes(utf8.encode(fixture('program.html')), 200)),
-      );
-      expect(await source.getEpisodes('programas-tv/el-programa-de-ana-rosa'), hasLength(3));
-      expect(await source.getEpisodes('programas-tv/el-programa-de-ana-rosa', page: 1), isEmpty);
+    test('reads a season per page, skipping the ones with nothing new', () async {
+      String season(String name, List<String> guids) => page([
+            row({'__typename': 'SeriesItem', 'seasons': [
+              for (final s in ['t4', 't3', 't2', 't1']) {'cardLink': {'value': '$_site/s/x/$s'}},
+            ]}),
+            for (final g in guids)
+              row({'__typename': 'VideoItem', 'guid': g, 'url': '$_site/s/x/$name/v-$g/player/', 'cardTitle': g}),
+          ]);
+      final asked = <String>[];
+      final source = MediasetEpisodesRemoteDataSource(client: MockClient((request) async {
+        asked.add(request.url.path);
+        return utf8Response(switch (request.url.path) {
+          '/s/x/' => season('t4', ['MD4']),
+          '/s/x/t3' => season('t3', []),
+          '/s/x/t2' => season('t4', ['MD4']), // Repeats the videos of another one.
+          _ => season('t1', ['MD1', 'MD4']),
+        });
+      }));
+      expect((await source.getEpisodes('s/x')).map((e) => e.id), ['MD4']);
+      expect((await source.getEpisodes('s/x', page: 1)).map((e) => e.id), ['MD1']);
+      expect(await source.getEpisodes('s/x', page: 2), isEmpty);
+      expect(asked, ['/s/x/', '/s/x/t3', '/s/x/t2', '/s/x/t1']);
     });
   });
 
-  group('Mediaset catalog (sitemaps and batching)', () {
-    const index = '<sitemapindex>'
-        '<url><loc>https://www.mediasetinfinity.es/sitemapPrograms_0.xml</loc></url>'
-        '<url><loc>https://www.mediasetinfinity.es/sitemapSeries_0.xml</loc></url>'
-        '<url><loc>https://www.mediasetinfinity.es/sitemapVideos_0.xml</loc></url>'
-        '</sitemapindex>';
+  group('Mediaset streams', () {
+    const clear = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100,RESOLUTION=640x360\nv1.m3u8\n';
+    const encrypted = '#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x"\n';
 
-    String sitemap(Iterable<String> urls) =>
-        '<urlset>${urls.map((u) => '<url><loc>$u</loc></url>').join()}</urlset>';
+    String smil({String attributes = '', String src = 'https://cdn.test/a/web.m3u8?t=1&amp;u=2'}) =>
+        '<smil><body><seq><video src="$src" title="x"$attributes/></seq></body></smil>';
 
-    String programPage(String genre) =>
-        '<script type="application/ld+json">{"@type":"TVSeries","name":"$genre | Mediaset Infinity",'
-        '"genre":"$genre"}</script>';
-
-    /// Serves the sitemaps and one page per program. [programs] maps a slug to
-    /// its genre; every requested page is counted.
-    MediasetProgramsRemoteDataSource catalog({
-      required Map<String, String> programs,
-      int sitemapStatus = 200,
-      int pageStatus = 200,
-      required Map<String, int> fetched,
+    /// The services of the site. [check] answers for a pass, by its number.
+    (MediasetEpisodesRemoteDataSource, List<String>) services({
+      http.Response Function(String pass)? check,
+      String? manifest,
+      String master = clear,
+      String media = '#EXTM3U\n#EXTINF:4,\na.ts\n',
     }) {
-      final seriesSitemap = sitemap([for (final slug in programs.keys) 'https://www.mediasetinfinity.es/$slug/']);
-      return MediasetProgramsRemoteDataSource(
-        client: MockClient((request) async {
-          final path = request.url.path;
-          if (path == '/sitemap.xml') {
-            fetched['index'] = (fetched['index'] ?? 0) + 1;
-            return http.Response(index, sitemapStatus);
-          }
-          if (path == '/sitemapSeries_0.xml') {
-            return http.Response(seriesSitemap, sitemapStatus);
-          }
-          if (path == '/sitemapPrograms_0.xml') {
-            // Episode URLs only: no program page hides here.
-            return http.Response(sitemap(['https://www.mediasetinfinity.es/programas-tv/x/2026/episodios/e1/player/']), sitemapStatus);
-          }
-          final slug = request.url.pathSegments.where((s) => s.isNotEmpty).join('/');
-          if (programs.containsKey(slug)) {
-            fetched[slug] = (fetched[slug] ?? 0) + 1;
-            return http.Response(programPage(programs[slug]!), pageStatus);
-          }
-          return http.Response('', 404);
-        }),
-      );
+      final asked = <String>[];
+      var passes = 0;
+      final source = MediasetEpisodesRemoteDataSource(client: MockClient((request) async {
+        final path = request.url.path;
+        asked.add(path.split('/').last);
+        if (path.endsWith('/anonymous/login')) {
+          return utf8Response(jsonEncode({'response': {'sid': 's${++passes}', 'beToken': 'pass$passes'}}));
+        }
+        if (path.endsWith('/check')) {
+          final pass = request.headers['authorization']!.replaceFirst('Bearer ', '');
+          return check?.call(pass) ??
+              utf8Response(jsonEncode({'isOk': true, 'response': {'mediaSelector': {
+                'url': 'https://link.test/smil', 'formats': 'MPEG-DASH', 'balance': true, 'publicUrl': 'https://p.test/m1',
+              }}}));
+        }
+        if (path == '/smil') {
+          expect(request.url.queryParameters, {'formats': 'M3U', 'balance': 'true', 'publicUrl': 'https://p.test/m1'});
+          return utf8Response(manifest ?? smil());
+        }
+        return utf8Response(path.endsWith('web.m3u8') ? master : media);
+      }));
+      return (source, asked);
     }
 
-    test('finds the program pages of the sitemaps, once each', () async {
-      final fetched = <String, int>{};
-      final source = catalog(programs: {
-        'programas-tv/a1': 'Actualidad',
-        'series-online/b1': 'Telenovela',
-      }, fetched: fetched);
+    http.Response refused(String code) => utf8Response(jsonEncode({'isOk': false, 'error': {'code': code}}));
 
-      final news = await source.getPrograms(category: ProgramCategory.news);
-      expect(news.programs.map((p) => p.id), ['programas-tv/a1']);
-      expect(news.isLast, isTrue);
-
-      final series = await source.getPrograms(category: ProgramCategory.series);
-      expect(series.programs.map((p) => p.id), ['series-online/b1']);
-
-      // The sitemaps and each program page were read once for both sections.
-      expect(fetched['index'], 1);
-      expect(fetched.values.every((n) => n == 1), isTrue);
+    test('a clip gives its playlist', () async {
+      expect(await services().$1.getStreamingUrl('MD1'), 'https://cdn.test/a/web.m3u8?t=1&u=2');
     });
 
-    test('a section page reads a window of programs and paginates past it', () async {
-      final fetched = <String, int>{};
-      final source = catalog(
-        programs: {for (var i = 0; i < 250; i++) 'programas-tv/p$i': 'Actualidad'},
-        fetched: fetched,
-      );
-
-      final first = await source.getPrograms(category: ProgramCategory.news);
-      expect(first.programs, hasLength(200));
-      expect(first.isLast, isFalse);
-
-      final second = await source.getPrograms(category: ProgramCategory.news, page: 1);
-      expect(second.programs, hasLength(50));
-      expect(second.isLast, isTrue);
-
-      // Every program page was fetched exactly once across the three calls.
-      final again = await source.getPrograms(category: ProgramCategory.news);
-      expect(again.programs.map((p) => p.id), first.programs.map((p) => p.id));
-      expect(fetched.values.every((n) => n == 1), isTrue);
+    test('nothing encrypted is ever given, whoever says so', () async {
+      for (final source in [
+        services(manifest: smil(attributes: ' security="fairplay"')).$1,
+        services(manifest: smil(attributes: ' security="commonEncryption"')).$1,
+        services(master: '$clear$encrypted').$1,
+        services(media: '#EXTM3U\n$encrypted').$1,
+      ]) {
+        await expectLater(source.getStreamingUrl('M1'), throwsA(isA<DrmProtectedException>()));
+      }
     });
 
-    test('when no page can be read the repository hears about it', () async {
-      final source = catalog(programs: {'programas-tv/a1': 'Actualidad'}, pageStatus: 500, fetched: {});
+    test('says why a video is refused', () async {
+      Matcher status(int? code) => throwsA(isA<ServerException>().having((e) => e.statusCode, 'statusCode', code));
+      await expectLater(services(check: (_) => refused('PL022')).$1.getStreamingUrl('M1'), throwsA(isA<PremiumContentException>()));
+      await expectLater(services(check: (_) => refused('PL304')).$1.getStreamingUrl('M1'), status(404));
+      await expectLater(services(check: (_) => http.Response('<html>', 500)).$1.getStreamingUrl('M1'), status(500));
       await expectLater(
-        source.getPrograms(category: ProgramCategory.news),
-        throwsA(isA<ServerException>().having((e) => e.statusCode, 'statusCode', 503)),
+        services(manifest: '<smil><video src="https://x.test/Unavailable.flv"/><param name="isException" value="true"/>'
+                '<param name="exception" value="GeoLocationBlocked"/><param name="responseCode" value="403"/></smil>')
+            .$1.getStreamingUrl('M1'),
+        status(403),
       );
+      await expectLater(services(manifest: smil(src: 'https://x.test/Unavailable.flv')).$1.getStreamingUrl('M1'), status(404));
     });
 
-    test('a failed sitemap is not remembered', () async {
-      final fetched = <String, int>{};
-      final source = catalog(programs: {'programas-tv/a1': 'Actualidad'}, sitemapStatus: 500, fetched: fetched);
-      await expectLater(source.getPrograms(category: ProgramCategory.news), throwsA(isA<ServerException>()));
-      // The failure is not cached: the next call reads the index again.
-      await expectLater(
-        source.getPrograms(category: ProgramCategory.news, refresh: true),
-        throwsA(isA<ServerException>()),
-      );
-      expect(fetched['index'], 2);
-    });
+    test('the videos on screen share a pass, and an expired one is changed once', () async {
+      http.Response? expired(String pass) => pass == 'pass1' ? http.Response('{}', 401) : null;
+      final ok = utf8Response(jsonEncode({'isOk': true, 'response': {'mediaSelector': {
+        'url': 'https://link.test/smil', 'balance': true, 'publicUrl': 'https://p.test/m1',
+      }}}));
+      final (source, asked) = services(check: (pass) => expired(pass) ?? ok);
+      await Future.wait([for (var i = 0; i < 4; i++) source.getStreamingUrl('MD$i')]);
+      expect(asked.where((a) => a == 'login'), hasLength(2));
 
-    test('reads the <loc> of a sitemap in order', () {
-      expect(
-        MediasetProgramsRemoteDataSource.parseSitemap('<urlset><url><loc>https://a/1</loc></url><url><loc>https://a/2</loc></url></urlset>'),
-        ['https://a/1', 'https://a/2'],
-      );
+      // One that keeps being refused is not asked for forever.
+      final (refusing, tries) = services(check: (_) => http.Response('{}', 401));
+      await expectLater(refusing.getStreamingUrl('MD1'), throwsA(isA<ServerException>()));
+      expect(tries.where((a) => a == 'check'), hasLength(2));
     });
   });
 }
-

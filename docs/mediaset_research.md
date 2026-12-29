@@ -1,5 +1,11 @@
 # Investigación Mediaset — ContentSource para app Flutter de TV
 
+> **Histórico.** Es la investigación con la que se añadieron los directos en la 1.4. Lo que hace hoy la app está en
+> `lib/features/live/data/live_service.dart`, y cambia en tres puntos respecto a lo que se dice aquí:
+> - `caronte` y `gbx` se piden directamente por el nombre del canal, sin leer antes su configuración.
+> - Se prefiere **akamai**, no fastly: mpv pide las listas con cabecera `Range` y fastly las responde sin el token de los trozos.
+> - `mediasetHeaders` sí lleva `user-agent`: la dirección firmada solo abre con el mismo que la pidió.
+
 Preservado al reiniciar la sesión (investigación COMPLETA, solo falta implementar).
 
 ## INVESTIGACIÓN VERIFICADA (NO REPETIR)

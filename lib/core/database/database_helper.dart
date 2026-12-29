@@ -8,7 +8,7 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
 
   /// Bump it together with a new step in [onUpgrade].
-  static const schemaVersion = 6;
+  static const schemaVersion = 7;
 
   static Future<Database>? _database;
 
@@ -70,7 +70,9 @@ CREATE TABLE episodes (
   publishDate $intNullable,
   formatId $textType,
   source $textNullable,
-  drmProtected $intNullable
+  drmProtected $intNullable,
+  webUrl $textNullable,
+  needsSubscription $intNullable
   )
 ''');
 
@@ -108,6 +110,11 @@ CREATE TABLE episodes (
       // The offline catalog is split by section, and failed downloads say why.
       await _addColumnIfMissing(db, 'programs', 'categoryId', 'TEXT');
       await _addColumnIfMissing(db, 'downloads', 'error', 'TEXT');
+    }
+    if (oldVersion < 7) {
+      // Where to watch the episodes TVMax can't play.
+      await _addColumnIfMissing(db, 'episodes', 'webUrl', 'TEXT');
+      await _addColumnIfMissing(db, 'episodes', 'needsSubscription', 'INTEGER');
     }
   }
 

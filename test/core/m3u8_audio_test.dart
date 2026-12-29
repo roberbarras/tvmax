@@ -32,6 +32,18 @@ void main() {
     expect(M3u8QualityParser.parse(legacy, base).single.audioUrl, isNull);
   });
 
+  test('only a variant with the audio and the subtitles inside is enough to play', () {
+    bool selfContained(String attributes) => M3u8QualityParser.parse(
+            '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="inside",NAME="spa",DEFAULT=YES\n'
+            '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="apart",NAME="spa",URI="audio.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=534000,RESOLUTION=640x360$attributes\nlow.m3u8\n', base)
+        .single
+        .isSelfContained;
+    expect(selfContained(',CODECS="avc1.4D401E,mp4a.40.2",CLOSED-CAPTIONS=NONE'), isTrue);
+    expect(selfContained(',AUDIO="inside"'), isTrue);
+    expect(selfContained(',AUDIO="apart"'), isFalse);
+    expect(selfContained(',SUBTITLES="s1"'), isFalse);
+  });
+
   test('ffmpeg takes the video from one file and the sound from the other', () {
     expect(ffmpegMuxArgs('/w/video.part', '/out/x.mp4', audio: '/w/audio.part'), [
       '-i', '/w/video.part', '-i', '/w/audio.part',

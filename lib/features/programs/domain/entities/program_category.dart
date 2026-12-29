@@ -53,19 +53,32 @@ enum ProgramCategory {
     return programs;
   }
 
-  // Mediaset Infinity classifies by a free-text genre in the program page's
-  // JSON-LD. Values seen on 2026-12-28: Actualidad, Reportajes, Reality,
-  // Telenovela, Dating Show, Deporte, Acción, Microdrama. A genre not here
-  // (or missing) returns null and the caller falls back to the section.
+  // Mediaset Infinity's sections that are one of ours whatever the genre says.
+  static const _mediasetSections = {
+    'series-online': series,
+    'miniseries': series,
+    'series-vertical': series,
+    'kanal-d-drama': series,
+    'dizi': series,
+    'informativos': news,
+    'deportes': programs,
+    'mtmad': programs,
+    'canal-mtmad': programs,
+    'originales-mtmad': programs,
+  };
+
+  // The rest are television programs, told apart by a free-text genre. Genres
+  // that are not here (reality, contests, interviews, cooking...) go to "Programas".
   static const _mediasetGenres = {
     'actualidad': news,
     'informativos': news,
     'noticias': news,
     'política': news,
-    'politica': news,
     'reportajes': documentaries,
     'documental': documentaries,
     'documentales': documentaries,
+    'docuserie': documentaries,
+    'true crime': documentaries,
     'historia': documentaries,
     'naturaleza': documentaries,
     'viajes': documentaries,
@@ -73,18 +86,12 @@ enum ProgramCategory {
     'serie': series,
     'series': series,
     'telenovela': series,
-    'microdrama': series,
     'ficción': series,
-    'ficcion': series,
-    'acción': series,
-    'accion': series,
-    'comedia': series,
     'drama': series,
   };
 
-  /// The category of a Mediaset genre, or null when it doesn't map to one.
-  static ProgramCategory? fromMediasetGenre(String? genre) {
-    if (genre == null) return null;
-    return _mediasetGenres[genre.toLowerCase().trim()];
-  }
+  /// Category of a Mediaset program, from the [section] of the site it is in
+  /// (the first part of its address) and its [genre].
+  static ProgramCategory fromMediaset({required String section, String? genre}) =>
+      _mediasetSections[section] ?? _mediasetGenres[genre?.trim().toLowerCase()] ?? programs;
 }
