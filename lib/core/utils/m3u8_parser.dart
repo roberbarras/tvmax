@@ -63,12 +63,15 @@ class M3u8QualityParser {
       if (resolution.length != 2 || resolution.contains(null)) continue; // audio-only variant
       final url = lines.skip(i + 1).where((l) => l.isNotEmpty && !l.startsWith('#')).firstOrNull;
       if (url == null) break;
+      final audioUrl = audioGroups[attributes['AUDIO']];
       qualities.add(VideoQuality(
         width: resolution[0]!,
         height: resolution[1]!,
         bitrate: int.tryParse(attributes['BANDWIDTH'] ?? '') ?? 0,
         url: base.resolve(url).toString(),
-        audioUrl: audioGroups[attributes['AUDIO']],
+        audioUrl: audioUrl,
+        // A group whose audio has no address of its own is the one in the video.
+        isSelfContained: audioUrl == null && !attributes.containsKey('SUBTITLES'),
       ));
     }
 
@@ -103,7 +106,18 @@ class VideoQuality {
   /// Separate audio track to download with [url], when the variant has none.
   final String? audioUrl;
 
-  VideoQuality({required this.width, required this.height, required this.bitrate, required this.url, this.audioUrl});
+  /// Nothing goes apart, neither the audio nor the subtitles: [url] is enough
+  /// to play it.
+  final bool isSelfContained;
+
+  VideoQuality({
+    required this.width,
+    required this.height,
+    required this.bitrate,
+    required this.url,
+    this.audioUrl,
+    this.isSelfContained = false,
+  });
 
   /// Identifies the quality in saved downloads and file names; don't change it.
   String get label => '${width}x$height';

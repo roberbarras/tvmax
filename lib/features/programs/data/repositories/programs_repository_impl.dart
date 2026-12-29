@@ -23,7 +23,7 @@ class ProgramsRepositoryImpl implements ProgramsRepository {
     int page = 0,
     bool refresh = false,
   }) async {
-    // Mediaset only offers live channels: it has no catalog data source.
+    // Every source has a data source; the guard stands for future ones.
     final dataSource = remoteDataSources[source];
     if (dataSource == null) return const Right(ProgramsResult([], isLast: true));
     try {

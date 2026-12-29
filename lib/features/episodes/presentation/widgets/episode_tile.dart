@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart' hide DownloadProgress;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -40,6 +41,8 @@ class EpisodeTile extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final blocked = switch (availability) {
       null || EpisodeAvailability.available || EpisodeAvailability.unknown => false,
+      // It opens at the provider's.
+      EpisodeAvailability.drmProtected when episode.webUrl != null => false,
       _ => download != DownloadStatus.completed,
     };
     final details = [
@@ -100,13 +103,22 @@ class EpisodeTile extends StatelessWidget {
                             ),
                           ),
                         const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            if (_status() case final status?) ...[status, const SizedBox(width: 8)],
-                            Expanded(
-                              child: Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
-                            ),
-                          ],
+                        LayoutBuilder(
+                          builder: (context, row) => Row(
+                            children: [
+                              // On a narrow phone with large text the label alone can be too wide.
+                              if (_status() case final status?) ...[
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(maxWidth: math.max(0, row.maxWidth - 8)),
+                                  child: status,
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              Expanded(
+                                child: Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: muted),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -128,6 +140,8 @@ class EpisodeTile extends StatelessWidget {
     return switch (availability) {
       EpisodeAvailability.available => const StatusChip('Disponible', AppColors.success),
       EpisodeAvailability.premium => const StatusChip('Premium', AppColors.danger, icon: Icons.lock_outline),
+      EpisodeAvailability.drmProtected when episode.webUrl != null =>
+        const StatusChip('Web', AppColors.neutral, icon: Icons.open_in_new),
       EpisodeAvailability.drmProtected => const StatusChip('Protegido', AppColors.neutral, icon: Icons.lock_outline),
       EpisodeAvailability.notAvailable => const StatusChip('No disponible', AppColors.neutral),
       EpisodeAvailability.unknown || null => null,
@@ -150,9 +164,13 @@ class StatusChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[Icon(icon, size: 12, color: Colors.white), const SizedBox(width: 4)],
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+              ),
             ),
           ],
         ),

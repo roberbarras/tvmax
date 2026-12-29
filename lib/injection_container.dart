@@ -6,6 +6,7 @@ import 'core/entities/content_source.dart';
 import 'core/providers/navigation_provider.dart';
 import 'features/episodes/data/datasources/episodes_local_data_source.dart';
 import 'features/episodes/data/datasources/episodes_remote_data_source.dart';
+import 'features/episodes/data/datasources/mediaset_episodes_remote_data_source.dart';
 import 'features/episodes/data/datasources/rtve_episodes_remote_data_source.dart';
 import 'features/episodes/data/repositories/episodes_repository_impl.dart';
 import 'features/episodes/domain/repositories/episodes_repository.dart';
@@ -27,6 +28,7 @@ import 'features/player/domain/usecases/download_video.dart';
 import 'features/player/presentation/providers/downloads_provider.dart';
 import 'features/programs/data/datasources/programs_local_data_source.dart';
 import 'features/programs/data/datasources/programs_remote_data_source.dart';
+import 'features/programs/data/datasources/mediaset_programs_remote_data_source.dart';
 import 'features/programs/data/datasources/rtve_programs_remote_data_source.dart';
 import 'features/programs/data/repositories/programs_repository_impl.dart';
 import 'features/programs/domain/entities/program_category.dart';
@@ -69,6 +71,7 @@ Future<void> init() async {
         remoteDataSources: {
           ContentSource.atresplayer: AtresplayerProgramsRemoteDataSource(client: sl()),
           ContentSource.rtve: RtveProgramsRemoteDataSource(client: sl()),
+          ContentSource.mediaset: MediasetProgramsRemoteDataSource(client: sl()),
         },
         localDataSource: ProgramsLocalDataSource(database: () => sl<DatabaseHelper>().database),
       ));
@@ -81,6 +84,7 @@ Future<void> init() async {
         remoteDataSources: {
           ContentSource.atresplayer: AtresplayerEpisodesRemoteDataSource(client: sl(), sharedPreferences: sl()),
           ContentSource.rtve: RtveEpisodesRemoteDataSource(client: sl()),
+          ContentSource.mediaset: MediasetEpisodesRemoteDataSource(client: sl()),
         },
         localDataSource: EpisodesLocalDataSourceImpl(databaseHelper: sl()),
       ));

@@ -241,7 +241,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       if (!mounted) return;
     }
     _subtitlesApplied = false;
-    await player.open(Media(widget.url, httpHeaders: _headers, start: start), play: play);
+    // With the whole playlist, mpv downloads the beginning of every quality
+    // before it starts. When the chosen one has everything, open just that one.
+    final quality = _quality;
+    final url = quality != null && quality.isSelfContained ? quality.url : widget.url;
+    await player.open(Media(url, httpHeaders: _headers, start: start), play: play);
   }
 
   void _changeQuality(VideoQuality quality) {

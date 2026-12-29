@@ -5,6 +5,7 @@ import '../../../../core/presentation/theme/app_theme.dart';
 import '../../../../core/presentation/widgets/adaptive_sheet.dart';
 import '../../../../core/providers/navigation_provider.dart';
 import '../../../../core/utils/constants.dart';
+import '../../../../core/utils/external_link.dart';
 import '../../../../core/utils/m3u8_parser.dart';
 import '../../../player/domain/entities/download_item.dart';
 import '../../../player/presentation/pages/video_player_screen.dart';
@@ -27,8 +28,9 @@ class EpisodeActions {
     final downloads = context.read<DownloadsProvider>();
     final availability = context.read<EpisodesProvider>().availabilityOf(episode);
     final download = downloads.downloadFor(episode.id);
-    if (availability == EpisodeAvailability.drmProtected && !downloads.isDownloaded(episode.id)) {
-      return _explainDrm(context);
+    if (!downloads.isDownloaded(episode.id)) {
+      if (availability == EpisodeAvailability.drmProtected) return _explainDrm(context, episode);
+      if (episode.isWatchedOutside) return _explainPremium(context, episode);
     }
 
     final action = await showAdaptiveSheet<_Action>(
@@ -72,7 +74,7 @@ class EpisodeActions {
     final episodes = context.read<EpisodesProvider>();
     final url = await _whileLoading(context, () => episodes.fetchStreamingUrl(episode));
     if (!context.mounted) return;
-    if (url == null) return _explainFailure(context, episodes.playbackFailure);
+    if (url == null) return _explainFailure(context, episode, episodes.playbackFailure);
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -92,7 +94,7 @@ class EpisodeActions {
       return (url: url, qualities: qualities);
     });
     if (!context.mounted) return;
-    if (found == null) return _explainFailure(context, episodes.playbackFailure);
+    if (found == null) return _explainFailure(context, episode, episodes.playbackFailure);
 
     VideoQuality? quality;
     if (found.qualities.isNotEmpty) {
@@ -162,31 +164,54 @@ class EpisodeActions {
     }
   }
 
-  void _explainFailure(BuildContext context, Failure? failure) {
+  void _explainFailure(BuildContext context, Episode episode, Failure? failure) {
     if (failure is DrmProtectedFailure) {
-      _explainDrm(context);
+      _explainDrm(context, episode);
     } else if (failure is PremiumContentFailure) {
-      _explainPremium(context);
+      _explainPremium(context, episode);
     } else {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(failure?.message ?? 'No se pudo abrir el vídeo')));
     }
   }
 
-  // TVMax never plays or works around DRM: the episode is listed but skipped.
-  Future<void> _explainDrm(BuildContext context) => showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Contenido protegido'),
-          content: const Text('Este vídeo está protegido con DRM y no está disponible en TVMax.\n\n'
-              'Prueba con otro episodio.'),
-          actions: [
-            TextButton(autofocus: true, onPressed: () => Navigator.pop(context), child: const Text('Entendido')),
-          ],
-        ),
-      );
+  /// Offers to watch [episode] where its provider has it, and says [why] it
+  /// isn't here.
+  Future<void> _offerOutside(BuildContext context, Episode episode, {required String why}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final open = await showAdaptiveSheet<bool>(
+      context,
+      builder: (context) => _OutsideEpisodeDetails(episode: episode, why: why),
+    );
+    if (open != true || await openExternally(episode.webUrl!)) return;
+    messenger.showSnackBar(SnackBar(
+      content: Text('No hay ninguna app para abrirlo. Búscalo en ${Uri.parse(episode.webUrl!).host}'),
+      duration: const Duration(seconds: 6),
+    ));
+  }
 
-  Future<void> _explainPremium(BuildContext context) async {
+  // TVMax never plays or works around DRM: the episode is listed but skipped.
+  Future<void> _explainDrm(BuildContext context, Episode episode) {
+    if (episode.webUrl != null) {
+      return _offerOutside(context, episode, why: 'Está protegido con DRM: no se puede ver ni descargar en TVMax.');
+    }
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Contenido protegido'),
+        content: const Text('Este vídeo está protegido con DRM y no está disponible en TVMax.\n\n'
+            'Prueba con otro episodio.'),
+        actions: [
+          TextButton(autofocus: true, onPressed: () => Navigator.pop(context), child: const Text('Entendido')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _explainPremium(BuildContext context, Episode episode) async {
+    if (episode.webUrl != null) {
+      return _offerOutside(context, episode, why: 'Necesita una suscripción a ${episode.source.label} Infinity.');
+    }
     final navigation = context.read<NavigationProvider>();
     final navigator = Navigator.of(context);
     final goToSettings = await showDialog<bool>(
@@ -204,6 +229,49 @@ class EpisodeActions {
     if (goToSettings != true) return;
     navigation.setTab(AppTab.settings);
     navigator.popUntil((route) => route.isFirst);
+  }
+}
+
+/// An episode that can only be watched at its provider's.
+class _OutsideEpisodeDetails extends StatelessWidget {
+  final Episode episode;
+  final String why;
+
+  const _OutsideEpisodeDetails({required this.episode, required this.why});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(episode.title, style: theme.textTheme.titleLarge),
+          if (episode.description.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(episode.description, style: muted),
+          ],
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Icon(Icons.info_outline, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: 8),
+              Expanded(child: Text(why)),
+            ],
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.open_in_new),
+            label: Text('Abrir en ${episode.source.label}'),
+          ),
+        ],
+      ),
+    );
   }
 }
 

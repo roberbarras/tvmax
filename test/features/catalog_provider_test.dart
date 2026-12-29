@@ -75,7 +75,7 @@ void main() {
       rtve: [
         [for (final t in ['R1', 'R2']) program(rtve, t)],
       ],
-      // Mediaset has no catalog: an empty last page changes nothing.
+      // This fixture gives Mediaset an empty catalog: its pages change nothing.
       mediaset: [[]],
     });
   });

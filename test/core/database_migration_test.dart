@@ -42,6 +42,7 @@ void main() {
     final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
         options: OpenDatabaseOptions(version: 4, singleInstance: false, onCreate: (db, _) async {
       await db.execute('CREATE TABLE programs (id TEXT PRIMARY KEY, title TEXT NOT NULL, source TEXT)');
+      await db.execute('CREATE TABLE episodes (id TEXT PRIMARY KEY, title TEXT NOT NULL)');
       await db.execute('CREATE TABLE favorites (id TEXT PRIMARY KEY, title TEXT NOT NULL, imageUrl TEXT, '
           'channel TEXT NOT NULL, addedAt INTEGER, categoryId TEXT, source TEXT)');
     }));
@@ -57,6 +58,7 @@ void main() {
     final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
         options: OpenDatabaseOptions(version: 5, singleInstance: false, onCreate: (db, _) async {
       await db.execute('CREATE TABLE programs (id TEXT PRIMARY KEY, title TEXT NOT NULL)');
+      await db.execute('CREATE TABLE episodes (id TEXT PRIMARY KEY, title TEXT NOT NULL)');
       await db.execute('CREATE TABLE downloads (id TEXT PRIMARY KEY, title TEXT NOT NULL)');
       await db.insert('downloads', {'id': 'd1', 'title': 'El Hormiguero'});
     }));
@@ -66,6 +68,20 @@ void main() {
     expect(await columns(db, 'programs'), contains('categoryId'));
     expect(await columns(db, 'downloads'), contains('error'));
     expect((await db.query('downloads')).single['title'], 'El Hormiguero');
+    await db.close();
+  });
+
+  test('v6 -> v7 adds where to watch the episodes that do not play here', () async {
+    final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
+        options: OpenDatabaseOptions(version: 6, singleInstance: false, onCreate: (db, _) async {
+      await db.execute('CREATE TABLE episodes (id TEXT PRIMARY KEY, title TEXT NOT NULL)');
+      await db.insert('episodes', {'id': 'e1', 'title': 'Informe semanal'});
+    }));
+
+    await DatabaseHelper.onUpgrade(db, 6, 7);
+
+    expect(await columns(db, 'episodes'), containsAll(['webUrl', 'needsSubscription']));
+    expect((await db.query('episodes')).single['title'], 'Informe semanal');
     await db.close();
   });
 

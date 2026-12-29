@@ -68,12 +68,15 @@ class EpisodesProvider extends ChangeNotifier {
   }
 
   /// Null while it hasn't been checked.
-  EpisodeAvailability? availabilityOf(Episode episode) =>
-      episode.drmProtected ? EpisodeAvailability.drmProtected : _availability[episode.id];
+  EpisodeAvailability? availabilityOf(Episode episode) {
+    if (episode.needsSubscription) return EpisodeAvailability.premium;
+    if (episode.drmProtected) return EpisodeAvailability.drmProtected;
+    return _availability[episode.id];
+  }
 
   /// Called for each episode that comes on screen.
   void checkAvailability(Episode episode) {
-    if (episode.drmProtected || !_requested.add(episode.id)) return;
+    if (episode.drmProtected || episode.needsSubscription || !_requested.add(episode.id)) return;
     _toCheck.add(episode);
     _checkNext();
   }
