@@ -51,7 +51,7 @@ Elige la versión adecuada para tu dispositivo:
     *   **Modo Eco**: Detecta automáticamente equipos con recursos limitados y ajusta la carga gráfica.
     *   **Gestión de Memoria**: Carga de imágenes optimizada para reducir el consumo de RAM.
 *   **Todo en un mismo sitio**:
-    *   Atresplayer y RTVE mezclados en Programas, Noticias, Series y Documentales, con un buscador para todo el catálogo. Cada proveedor se puede activar o desactivar en Ajustes.
+    *   Atresplayer, RTVE y el catálogo a la carta de Mediaset mezclados en Programas, Noticias, Series y Documentales, con un buscador para todo el catálogo. Cada proveedor se puede activar o desactivar en Ajustes.
     *   El contenido de RTVE y Mediaset no necesita cuenta. El que tiene DRM se muestra como protegido y nunca se reproduce.
     *   Directos de Antena 3 y laSexta; La 1, La 2, Teledeporte, 24h y Clan (RTVE); y Telecinco, Cuatro, Energy, FDF, Divinity, Boing, Be Mad, Infinity Comedia, Infinity Top Series, Infinity En la calle, Infinity Viajes y mtmad 24h (Mediaset).
 *   **Se adapta a la pantalla**: móvil (vertical y horizontal), tableta, televisión con mando y escritorio.

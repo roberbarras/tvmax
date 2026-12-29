@@ -52,4 +52,39 @@ enum ProgramCategory {
     }
     return programs;
   }
+
+  // Mediaset Infinity classifies by a free-text genre in the program page's
+  // JSON-LD. Values seen on 2026-12-28: Actualidad, Reportajes, Reality,
+  // Telenovela, Dating Show, Deporte, Acción, Microdrama. A genre not here
+  // (or missing) returns null and the caller falls back to the section.
+  static const _mediasetGenres = {
+    'actualidad': news,
+    'informativos': news,
+    'noticias': news,
+    'política': news,
+    'politica': news,
+    'reportajes': documentaries,
+    'documental': documentaries,
+    'documentales': documentaries,
+    'historia': documentaries,
+    'naturaleza': documentaries,
+    'viajes': documentaries,
+    'ciencia': documentaries,
+    'serie': series,
+    'series': series,
+    'telenovela': series,
+    'microdrama': series,
+    'ficción': series,
+    'ficcion': series,
+    'acción': series,
+    'accion': series,
+    'comedia': series,
+    'drama': series,
+  };
+
+  /// The category of a Mediaset genre, or null when it doesn't map to one.
+  static ProgramCategory? fromMediasetGenre(String? genre) {
+    if (genre == null) return null;
+    return _mediasetGenres[genre.toLowerCase().trim()];
+  }
 }

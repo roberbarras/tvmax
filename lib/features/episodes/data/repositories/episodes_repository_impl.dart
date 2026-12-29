@@ -23,7 +23,7 @@ class EpisodesRepositoryImpl implements EpisodesRepository {
     int page = 0,
     ContentSource source = ContentSource.atresplayer,
   }) async {
-    // Mediaset only offers live channels: it has no catalog data source.
+    // Every source has a data source; the guard stands for future ones.
     final dataSource = remoteDataSources[source];
     if (dataSource == null) return const Right([]);
     try {

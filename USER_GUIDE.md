@@ -85,9 +85,9 @@ Para acceder a capítulos completos, contenido Premium o evitar restricciones ge
 
 ### Navegación
 *   **Barra de navegación:** Programas, Directo, Noticias, Series, Documentales, Favoritos, Descargas y Ajustes. Está abajo en los móviles y a la izquierda en pantallas anchas. Mantén pulsada una sección para moverla.
-*   **Proveedores:** Los programas de Atresplayer y RTVE aparecen mezclados, con una etiqueta que indica de dónde es cada uno. En **Ajustes > Proveedores** puedes ocultar el que no uses.
+*   **Proveedores:** Los programas de Atresplayer, RTVE y Mediaset aparecen mezclados, con una etiqueta que indica de dónde es cada uno. En **Ajustes > Proveedores** puedes ocultar el que no uses.
 *   **Buscador:** Busca en todas las secciones; primero salen los resultados de la que tienes abierta.
-*   **RTVE y Mediaset:** No necesitan cuenta ni cookie. Los episodios que RTVE marca como protegidos (DRM) no se pueden ver ni descargar. Mediaset solo aporta canales en directo (no tiene catálogo a la carta).
+*   **RTVE y Mediaset:** No necesitan cuenta ni cookie. Los episodios que RTVE marca como protegidos (DRM) no se pueden ver ni descargar. Mediaset aporta canales en directo y catálogo a la carta.
 *   **Directo:** Antena 3 y laSexta; La 1, La 2, Teledeporte, 24h y Clan (RTVE); y Telecinco, Cuatro, Energy, FDF, Divinity, Boing, Be Mad, Infinity Comedia, Infinity Top Series, Infinity En la calle, Infinity Viajes y mtmad 24h (Mediaset). Los directos con DRM no se ofrecen.
     *   Los cuatro canales Infinity emiten series y programas completos las 24 horas, como Aída, Hospital Central, Callejeros o Volando voy.
     *   Cada canal muestra una imagen de lo que está emitiendo. En los de Atresplayer y Mediaset verás también el nombre del programa, a qué hora termina y cuánto lleva emitido.
