@@ -139,7 +139,9 @@ class RtveEpisodesRemoteDataSource implements EpisodesRemoteDataSource {
     if (mp4 != null) {
       // The host also serves https; Android blocks cleartext traffic.
       final url = mp4.replaceFirst(RegExp(r'^http:'), 'https:');
-      if (await _mp4LooksEncrypted(url)) throw DrmProtectedException();
+      final header = await _mp4Header(url);
+      if (header == null) throw ServerException(statusCode: 404);
+      if (_looksEncrypted(header)) throw DrmProtectedException();
       return url;
     }
 
@@ -156,19 +158,22 @@ class RtveEpisodesRemoteDataSource implements EpisodesRemoteDataSource {
     }
   }
 
-  /// Best effort: CENC-encrypted MP4s carry `pssh`/`tenc`/`encv`/`enca` boxes in
-  /// their header, which RTVE puts at the start of the file.
-  Future<bool> _mp4LooksEncrypted(String url) async {
+  /// The beginning of an MP4, empty when it could not be read. Null when the
+  /// server refuses it: RTVE still lists some old videos it no longer serves.
+  Future<String?> _mp4Header(String url) async {
     try {
       final response = await client.get(
         Uri.parse(url),
         headers: {...AppConstants.rtveHeaders, 'range': 'bytes=0-262143'},
       );
-      if (response.statusCode != 200 && response.statusCode != 206) return false;
-      final header = latin1.decode(response.bodyBytes, allowInvalid: true);
-      return const ['pssh', 'tenc', 'encv', 'enca'].any(header.contains);
+      if (response.statusCode >= 400 && response.statusCode < 500) return null;
+      return latin1.decode(response.bodyBytes, allowInvalid: true);
     } catch (_) {
-      return false;
+      return '';
     }
   }
+
+  /// Best effort: CENC-encrypted MP4s carry `pssh`/`tenc`/`encv`/`enca` boxes in
+  /// their header, which RTVE puts at the start of the file.
+  static bool _looksEncrypted(String header) => const ['pssh', 'tenc', 'encv', 'enca'].any(header.contains);
 }

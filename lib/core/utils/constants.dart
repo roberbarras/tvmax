@@ -52,6 +52,8 @@ class AppConstants {
   static const String rtveTvMedioId = '850';
   // Video type of full episodes (the rest are clips, trailers, extras...).
   static const String rtveFullEpisodeType = '39816';
+  // Of the full episodes, the ones that are films.
+  static const String rtveFilmSubType = '130734';
 
   /// Headers for media and API requests of [source]. The Atresplayer cookie
   /// is never sent to the other providers' hosts.

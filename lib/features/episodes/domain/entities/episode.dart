@@ -35,6 +35,19 @@ class Episode extends Equatable {
   /// It can only be watched at the provider's.
   bool get isWatchedOutside => webUrl != null && (drmProtected || needsSubscription);
 
+  Episode withTitle(String title) => Episode(
+        id: id,
+        title: title,
+        description: description,
+        imageUrl: imageUrl,
+        duration: duration,
+        publishDate: publishDate,
+        source: source,
+        drmProtected: drmProtected,
+        needsSubscription: needsSubscription,
+        webUrl: webUrl,
+      );
+
   @override
   List<Object?> get props =>
       [id, title, description, imageUrl, duration, publishDate, source, drmProtected, needsSubscription, webUrl];

@@ -1,7 +1,21 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../../../core/presentation/theme/app_theme.dart';
 
 enum BannerCorner { topLeft, topRight }
+
+/// Over the posters of what is downloaded, in the top left corner.
+class DownloadedRibbon extends AvailabilityBanner {
+  const DownloadedRibbon({super.key})
+      : super(
+          text: 'DESCARGADO',
+          color: AppColors.downloaded,
+          corner: BannerCorner.topLeft,
+          size: 64,
+          bannerHeight: 14,
+          fontSize: 8,
+        );
+}
 
 class AvailabilityBanner extends StatelessWidget {
   final String text;
