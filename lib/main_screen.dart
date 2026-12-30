@@ -6,7 +6,10 @@ import 'core/presentation/layout.dart';
 import 'core/presentation/widgets/reorderable_tab_bar.dart';
 import 'core/providers/navigation_provider.dart';
 import 'core/utils/device_utils.dart';
+import 'features/episodes/presentation/providers/episodes_provider.dart';
 import 'features/favorites/presentation/pages/favorites_screen.dart';
+import 'features/films/presentation/pages/films_screen.dart';
+import 'features/films/presentation/providers/films_provider.dart';
 import 'features/live/presentation/pages/live_screen.dart';
 import 'features/player/presentation/pages/downloads_screen.dart';
 import 'features/player/presentation/providers/downloads_provider.dart';
@@ -34,6 +37,7 @@ class _MainScreenState extends State<MainScreen> {
         AppTab.news => _catalog(ProgramCategory.news),
         AppTab.series => _catalog(ProgramCategory.series),
         AppTab.documentaries => _catalog(ProgramCategory.documentaries),
+        AppTab.films => _films(),
         AppTab.favorites => const FavoritesScreen(),
         AppTab.downloads => const DownloadsScreen(),
         AppTab.settings => const SettingsScreen(),
@@ -50,6 +54,14 @@ class _MainScreenState extends State<MainScreen> {
   static Widget _catalog(ProgramCategory category) => ChangeNotifierProvider(
         create: (_) => sl<CatalogProvider>(param1: category),
         child: CatalogScreen(category: category),
+      );
+
+  static Widget _films() => MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => sl<FilmsProvider>()),
+          ChangeNotifierProvider(create: (_) => sl<EpisodesProvider>()),
+        ],
+        child: const FilmsScreen(),
       );
 
   @override

@@ -14,6 +14,8 @@ import 'features/episodes/domain/usecases/get_episodes.dart';
 import 'features/episodes/domain/usecases/get_streaming_url.dart';
 import 'features/episodes/presentation/providers/episodes_provider.dart';
 import 'features/favorites/presentation/providers/favorites_provider.dart';
+import 'features/films/data/rtve_films_service.dart';
+import 'features/films/presentation/providers/films_provider.dart';
 import 'features/live/data/live_guide_service.dart';
 import 'features/live/data/live_service.dart';
 import 'features/live/presentation/providers/live_guide_provider.dart';
@@ -88,6 +90,10 @@ Future<void> init() async {
         },
         localDataSource: EpisodesLocalDataSourceImpl(databaseHelper: sl()),
       ));
+
+  //! Films
+  sl.registerLazySingleton(() => RtveFilmsService(client: sl()));
+  sl.registerFactory(() => FilmsProvider(service: sl(), settingsProvider: sl()));
 
   //! Live
   sl.registerLazySingleton(() => LiveService(client: sl()));

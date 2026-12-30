@@ -12,6 +12,7 @@ import '../../domain/entities/episode.dart';
 import '../providers/episodes_provider.dart';
 import '../widgets/episode_actions.dart';
 import '../widgets/episode_tile.dart';
+import '../widgets/where_to_watch.dart';
 
 class EpisodesScreen extends StatefulWidget {
   final Program program;
@@ -103,8 +104,10 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
     return [
       if (outside.isNotEmpty)
         SliverToBoxAdapter(
-          child: _WhereToWatch(
+          child: WhereToWatch(
             provider: _program.source.label,
+            notice: 'Estos episodios solo se pueden ver en la web o la app de ${_program.source.label}. '
+                'Al elegir uno se abre allí.',
             here: here.length,
             outside: outside.length,
             showOutside: showOutside,
@@ -145,57 +148,6 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
             );
           },
         ),
-      ),
-    );
-  }
-}
-
-/// Chooses between the videos that play in TVMax and the ones that only do at
-/// the provider's, or says that all of them are of the second kind.
-class _WhereToWatch extends StatelessWidget {
-  final String provider;
-  final int here;
-  final int outside;
-  final bool showOutside;
-  final ValueChanged<bool> onChanged;
-
-  const _WhereToWatch({
-    required this.provider,
-    required this.here,
-    required this.outside,
-    required this.showOutside,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (here > 0)
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final (value, label) in [(false, 'Se ven aquí ($here)'), (true, 'En $provider ($outside)')])
-                  ChoiceChip(
-                    label: Text(label),
-                    selected: showOutside == value,
-                    onSelected: (_) => onChanged(value),
-                  ),
-              ],
-            ),
-          if (showOutside)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(
-                'Estos episodios solo se pueden ver en la web o la app de $provider. Al elegir uno se abre allí.',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ),
-        ],
       ),
     );
   }

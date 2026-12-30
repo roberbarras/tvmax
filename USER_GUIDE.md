@@ -84,7 +84,7 @@ Para acceder a capítulos completos, contenido Premium o evitar restricciones ge
 ## 4. Uso de la Aplicación
 
 ### Navegación
-*   **Barra de navegación:** Programas, Directo, Noticias, Series, Documentales, Favoritos, Descargas y Ajustes. Está abajo en los móviles y a la izquierda en pantallas anchas. Mantén pulsada una sección para moverla.
+*   **Barra de navegación:** Programas, Directo, Noticias, Series, Documentales, Películas, Favoritos, Descargas y Ajustes. Está abajo en los móviles y a la izquierda en pantallas anchas. Mantén pulsada una sección para moverla.
 *   **Proveedores:** Los programas de Atresplayer, RTVE y Mediaset aparecen mezclados, con una etiqueta que indica de dónde es cada uno. En **Ajustes > Proveedores** puedes ocultar el que no uses.
 *   **Buscador:** Busca en todas las secciones; primero salen los resultados de la que tienes abierta.
 *   **RTVE y Mediaset:** No necesitan cuenta ni cookie. Los episodios que RTVE marca como protegidos (DRM) no se pueden ver ni descargar.
@@ -97,6 +97,11 @@ Para acceder a capítulos completos, contenido Premium o evitar restricciones ge
     *   Los cuatro canales Infinity emiten series y programas completos las 24 horas, como Aída, Hospital Central, Callejeros o Volando voy.
     *   Cada canal muestra una imagen de lo que está emitiendo. En los de Atresplayer y Mediaset verás también el nombre del programa, a qué hora termina y cuánto lleva emitido.
     *   Se actualiza sola mientras tienes la pantalla abierta. Para hacerlo al momento, desliza hacia abajo o pulsa el botón de actualizar.
+*   **Películas:** unas 600 de RTVE, con las últimas publicadas primero y su propio buscador. No hace falta cuenta en TVMax.
+    *   **Se ven aquí:** las que RTVE ofrece sin DRM. Son unas 30, muchas del canal ARTE, y se pueden descargar. Las de ARTE que no están en español salen con subtítulos; puedes quitarlos en el reproductor. Las descargas no los llevan.
+    *   **En RTVE:** las demás. TVMax no las reproduce: al elegir una se abre en la web o la app de RTVE Play.
+    *   Cuando una está también en catalán aparece dos veces, y esa versión lo indica en el título.
+    *   Si desactivas RTVE en Ajustes, la sección queda vacía.
 *   **Favoritos:** Utiliza el icono del corazón en la ficha de cualquier contenido para añadirlo a tu lista de seguimiento.
 
 ### Reproductor

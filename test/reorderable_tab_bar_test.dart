@@ -33,7 +33,7 @@ void main() {
         'tab_order': ['rtve', 'live', 'programs'],
       });
       final nav = NavigationProvider(sharedPreferences: await SharedPreferences.getInstance());
-      expect(nav.order.take(2), [AppTab.live, AppTab.programs]);
+      expect(nav.order.where({AppTab.live, AppTab.programs}.contains), [AppTab.live, AppTab.programs]);
       expect(nav.order.toSet(), AppTab.values.toSet());
     });
 
@@ -42,8 +42,18 @@ void main() {
         'tab_order': ['series', 'does_not_exist', 'live'],
       });
       final nav = NavigationProvider(sharedPreferences: await SharedPreferences.getInstance());
-      expect(nav.order.take(2), [AppTab.series, AppTab.live]);
+      expect(nav.order.where({AppTab.live, AppTab.series}.contains), [AppTab.series, AppTab.live]);
       expect(nav.order.toSet(), AppTab.values.toSet());
+      expect(nav.order, hasLength(AppTab.values.length));
+    });
+
+    test('a tab added in a later version goes next to the one it follows, not at the end', () async {
+      SharedPreferences.setMockInitialValues({
+        'tab_order': ['favorites', 'documentaries', 'live', 'programs', 'news', 'series', 'downloads', 'settings'],
+      });
+      final nav = NavigationProvider(sharedPreferences: await SharedPreferences.getInstance());
+      expect(nav.order.take(4), [AppTab.favorites, AppTab.documentaries, AppTab.films, AppTab.live]);
+      expect(nav.order.last, AppTab.settings);
     });
   });
 

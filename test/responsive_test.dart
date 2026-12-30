@@ -12,6 +12,14 @@ import 'package:tvflix/core/error/failures.dart';
 import 'package:tvflix/core/presentation/theme/app_theme.dart';
 import 'package:tvflix/core/presentation/widgets/reorderable_tab_bar.dart';
 import 'package:tvflix/core/providers/navigation_provider.dart';
+import 'package:tvflix/features/episodes/domain/entities/episode.dart';
+import 'package:tvflix/features/episodes/domain/repositories/episodes_repository.dart';
+import 'package:tvflix/features/episodes/domain/usecases/get_episodes.dart';
+import 'package:tvflix/features/episodes/domain/usecases/get_streaming_url.dart';
+import 'package:tvflix/features/episodes/presentation/providers/episodes_provider.dart';
+import 'package:tvflix/features/films/data/rtve_films_service.dart';
+import 'package:tvflix/features/films/domain/film.dart';
+import 'package:tvflix/features/films/presentation/providers/films_provider.dart';
 import 'package:tvflix/features/favorites/presentation/providers/favorites_provider.dart';
 import 'package:tvflix/features/player/data/datasources/downloads_local_data_source.dart';
 import 'package:tvflix/features/player/data/picture_in_picture.dart';
@@ -121,6 +129,33 @@ class FakeGuide implements LiveGuideService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class FakeFilms implements RtveFilmsService {
+  @override
+  Future<List<Film>> load() async => [
+        for (var i = 0; i < 30; i++)
+          Film(
+            cycle: const Program(id: 'c', title: 'Somos cine', description: '', channel: 'RTVE', source: ContentSource.rtve),
+            video: Episode(
+              id: '$i', title: 'Película $i con un título larguísimo que no cabe en una línea', description: '',
+              source: ContentSource.rtve, drmProtected: i.isOdd, webUrl: 'https://www.rtve.es/$i/',
+            ),
+          ),
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class FakeEpisodes implements EpisodesRepository {
+  @override
+  Future<Either<Failure, String>> getStreamingUrl(String contentId,
+          {ContentSource source = ContentSource.atresplayer}) async =>
+      contentId == '0' ? const Left(ServerFailure('x', 404)) : const Right('https://cdn.test/v.m3u8');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// The one of the tab bar is not it.
 final settingsList = find.descendant(of: find.byType(SettingsScreen), matching: find.byType(ListView));
 
@@ -142,6 +177,8 @@ void main() {
     sl.registerSingleton(favorites);
     sl.registerLazySingleton(() => DiagnosticsService());
     sl.registerFactory(() => LiveGuideProvider(service: FakeGuide()));
+    sl.registerFactory(() => FilmsProvider(service: FakeFilms(), settingsProvider: settings));
+    sl.registerFactory(() => EpisodesProvider(getEpisodes: GetEpisodes(FakeEpisodes()), getStreamingUrl: GetStreamingUrl(FakeEpisodes())));
     sl.registerFactoryParam<CatalogProvider, ProgramCategory, void>((category, _) => CatalogProvider(
           category: category,
           getPrograms: GetPrograms(FakePrograms()),

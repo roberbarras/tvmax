@@ -15,6 +15,7 @@ import '../../../../core/entities/content_source.dart';
 import '../../../../core/utils/constants.dart';
 import '../../../../core/utils/logger_service.dart';
 import '../../../../core/utils/m3u8_parser.dart';
+import '../../../../core/utils/single_file_stream.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
   final String url;
@@ -240,11 +241,25 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       await platform.setProperty('hls-bitrate', '$bitrate');
       if (!mounted) return;
     }
+    final quality = _quality;
+    final hadAudioFile = _files?.audio != null;
+    final headers = _headers;
+    _files = quality?.audioUrl != null && !widget.isLive && widget.source == ContentSource.rtve
+        ? await SingleFileStream.find(widget.url, quality!, headers: headers)
+        : null;
+    if (!mounted) return;
     _subtitlesApplied = false;
+    _subtitlesAdded = false;
+    final audio = _files?.audio;
+    if (platform is NativePlayer && (audio != null || hadAudioFile)) {
+      // It is a list, and an address may have its separator.
+      final separator = Platform.isWindows ? ';' : ':';
+      await platform.setProperty('audio-files', audio?.replaceAll(separator, '\\$separator') ?? '');
+      if (!mounted) return;
+    }
     // With the whole playlist, mpv downloads the beginning of every quality
     // before it starts. When the chosen one has everything, open just that one.
-    final quality = _quality;
-    final url = quality != null && quality.isSelfContained ? quality.url : widget.url;
+    final url = _files?.video ?? (quality != null && quality.isSelfContained ? quality.url : widget.url);
     await player.open(Media(url, httpHeaders: _headers, start: start), play: play);
   }
 
@@ -294,6 +309,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
      _open(start: widget.isLive ? null : player.state.position);
   }
   
+  /// Set when the stream is opened by its files instead of its playlist.
+  SingleFileStream? _files;
+  bool _subtitlesAdded = false;
+
+  Future<void> _addSubtitles(List<SubtitleFile> subtitles) async {
+    final platform = player.platform;
+    if (platform is! NativePlayer) return;
+    for (final (:url, :name, :language) in subtitles) {
+      await platform.command(['sub-add', url, 'auto', name, language]);
+    }
+  }
+
   bool _subtitlesApplied = false;
 
   /// What the user has chosen in the player; until then, the one of Ajustes.
@@ -302,12 +329,24 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   void _applySubtitles(Tracks tracks) {
     // The first lists only have the "auto" and "no" entries mpv always adds.
     if (_subtitlesApplied || !mounted || !tracks.video.any((t) => (t.h ?? 0) > 0)) return;
+    final files = _files;
+    if (files != null && files.subtitles.isNotEmpty) {
+      if (!_subtitlesAdded) {
+        _subtitlesAdded = true;
+        unawaited(_addSubtitles(files.subtitles));
+      }
+      // Each one brings a new list.
+      if (tracks.subtitle.length < 2 + files.subtitles.length) return;
+    }
     _subtitlesApplied = true;
     final setting = context.read<SettingsProvider>().defaultSubtitleLanguage;
     final chosen = _subtitle;
     final track = tracks.subtitle
         .where((t) => chosen != null ? t.id == chosen.id : _isLanguage(t.language ?? t.title, setting))
-        .firstOrNull;
+        .firstOrNull ??
+        (chosen == null && files?.defaultSubtitles != null
+            ? tracks.subtitle.where((t) => t.title == files!.defaultSubtitles!.name).firstOrNull
+            : null);
     player.setSubtitleTrack(track ?? SubtitleTrack.no());
   }
 
@@ -493,7 +532,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   }
 
   void _showSubtitleSelection() {
-    final subtitles = [SubtitleTrack.no(), ...player.state.tracks.subtitle];
+    // mpv's list always starts with "auto" and "no".
+    final own = player.state.tracks.subtitle.where((t) => t != SubtitleTrack.auto() && t != SubtitleTrack.no());
+    final subtitles = [SubtitleTrack.no(), ...own];
     _showSelectionDialog<SubtitleTrack>(
       title: 'Subtítulos',
       items: subtitles,

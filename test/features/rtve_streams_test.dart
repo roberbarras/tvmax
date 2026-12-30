@@ -118,6 +118,14 @@ void main() {
         'https://rtve-mediavod-lote3.rtve.es/resources/x.mp4?idasset=1',
       );
     });
+
+    test('a video whose every address is refused is no longer available', () async {
+      final source = RtveEpisodesRemoteDataSource(client: MockClient((_) async => http.Response('', 403)));
+      await expectLater(
+        source.pickPlayableUrl(['https://a.rtve.es/x.m3u8', 'https://a.rtve.es/x.mpd', 'http://b.rtve.es/x.mp4']),
+        throwsA(isA<ServerException>().having((e) => e.statusCode, 'statusCode', 404)),
+      );
+    });
   });
 
   group('RtveEpisodesRemoteDataSource.getEpisodes', () {

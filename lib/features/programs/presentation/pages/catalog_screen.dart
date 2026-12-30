@@ -1,8 +1,7 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/presentation/widgets/manual_focus_grid.dart';
+import '../../../../core/presentation/widgets/search_field.dart';
 import '../../../../core/presentation/widgets/status_view.dart';
 import '../../domain/entities/program.dart';
 import '../../domain/entities/program_category.dart';
@@ -25,8 +24,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   final _gridKey = GlobalKey<ManualFocusGridState<Program>>();
-  Timer? _debounce;
-  Timer? _holdTimer;
 
   @override
   void initState() {
@@ -38,40 +35,15 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   @override
   void dispose() {
-    _debounce?.cancel();
-    _holdTimer?.cancel();
     _scrollController.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
     super.dispose();
   }
 
-  void _onSearchChanged(String query) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 250), () {
-      if (!mounted) return;
-      context.read<CatalogProvider>().search(query);
-      if (_scrollController.hasClients) _scrollController.jumpTo(0);
-    });
-  }
-
-  void _clearSearch() {
-    _debounce?.cancel();
-    _searchController.clear();
-    context.read<CatalogProvider>().search('');
-  }
-
-  /// Down goes back to the program that had the focus; holding it, to the first.
-  KeyEventResult _onSearchKey(FocusNode node, KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
-    if (event is KeyDownEvent) {
-      _holdTimer?.cancel();
-      _holdTimer = Timer(const Duration(milliseconds: 500), () => _gridKey.currentState?.resetFocus());
-    } else if (event is KeyUpEvent && (_holdTimer?.isActive ?? false)) {
-      _holdTimer!.cancel();
-      _gridKey.currentState?.restoreFocus();
-    }
-    return KeyEventResult.handled;
+  void _search(String query) {
+    context.read<CatalogProvider>().search(query);
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
   @override
@@ -81,33 +53,13 @@ class _CatalogScreenState extends State<CatalogScreen> {
       appBar: AppBar(
         toolbarHeight: 68,
         titleSpacing: 12,
-        title: Focus(
-          canRequestFocus: false,
-          skipTraversal: true,
-          onKeyEvent: _onSearchKey,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: TextField(
-              controller: _searchController,
-              focusNode: _searchFocus,
-              textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _gridKey.currentState?.resetFocus(),
-              onChanged: _onSearchChanged,
-              decoration: InputDecoration(
-                hintText: 'Buscar en todo el catálogo',
-                filled: true,
-                isDense: true,
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: ValueListenableBuilder(
-                  valueListenable: _searchController,
-                  builder: (_, value, _) => value.text.isEmpty
-                      ? const SizedBox.shrink()
-                      : IconButton(tooltip: 'Borrar búsqueda', icon: const Icon(Icons.close), onPressed: _clearSearch),
-                ),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-              ),
-            ),
-          ),
+        title: SearchField(
+          hint: 'Buscar en todo el catálogo',
+          controller: _searchController,
+          focusNode: _searchFocus,
+          onSearch: _search,
+          onFocusFirst: () => _gridKey.currentState?.resetFocus(),
+          onFocusLast: () => _gridKey.currentState?.restoreFocus(),
         ),
         actions: [
           IconButton(
@@ -139,7 +91,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
           icon: Icons.search_off,
           title: 'Sin resultados para «${catalog.query}»',
           actionLabel: 'Borrar búsqueda',
-          onAction: _clearSearch,
+          onAction: _searchController.clear,
         );
       }
       if (catalog.failures.isNotEmpty) {

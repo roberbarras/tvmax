@@ -29,6 +29,24 @@ class M3u8QualityParser {
           m.group(1)!: m.group(3) ?? m.group(2)!,
       };
 
+  /// The audio and subtitles that a master playlist keeps apart.
+  static List<({String type, String url, String name, String language, bool isDefault})> renditions(
+    String content,
+    Uri base,
+  ) =>
+      [
+        for (final line in content.split('\n').map((l) => l.trim()))
+          if (line.startsWith('#EXT-X-MEDIA:'))
+            if (_attributes(line) case final attributes when attributes['URI'] != null)
+              (
+                type: attributes['TYPE'] ?? '',
+                url: base.resolve(attributes['URI']!).toString(),
+                name: attributes['NAME'] ?? '',
+                language: attributes['LANGUAGE'] ?? '',
+                isDefault: attributes['DEFAULT'] == 'YES',
+              ),
+      ];
+
   /// Audio renditions by GROUP-ID. Atresplayer's master playlist keeps the
   /// audio apart (Spanish, English, audio description): without it a
   /// downloaded variant has no sound. Spanish first, then the default one.

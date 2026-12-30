@@ -9,6 +9,7 @@ enum AppTab {
   news('Noticias', Icons.newspaper_outlined, Icons.newspaper),
   series('Series', Icons.movie_creation_outlined, Icons.movie_creation),
   documentaries('Documentales', Icons.videocam_outlined, Icons.videocam),
+  films('Películas', Icons.theaters_outlined, Icons.theaters),
   favorites('Favoritos', Icons.favorite_outline, Icons.favorite),
   downloads('Descargas', Icons.download_outlined, Icons.download),
   settings('Ajustes', Icons.settings_outlined, Icons.settings);
@@ -88,9 +89,11 @@ class NavigationProvider extends ChangeNotifier {
         if (tab.name == name && !order.contains(tab)) order.add(tab);
       }
     }
-    // Tabs added in later versions go at their default relative spot: the end.
-    for (final tab in AppTab.values) {
-      if (!order.contains(tab)) order.add(tab);
+    // Tabs added in later versions go after the one they follow by default: at
+    // the end of the bar they would be out of sight on a phone.
+    for (final (index, tab) in AppTab.values.indexed) {
+      if (order.contains(tab)) continue;
+      order.insert(index == 0 ? 0 : order.indexOf(AppTab.values[index - 1]) + 1, tab);
     }
     return order;
   }

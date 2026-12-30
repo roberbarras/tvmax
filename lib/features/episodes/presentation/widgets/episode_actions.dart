@@ -232,6 +232,27 @@ class EpisodeActions {
   }
 }
 
+class _EpisodeTitle extends StatelessWidget {
+  final Episode episode;
+
+  const _EpisodeTitle(this.episode);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(episode.title, style: theme.textTheme.titleLarge),
+        if (episode.duration case final duration? when duration.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(duration, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        ],
+      ],
+    );
+  }
+}
+
 /// An episode that can only be watched at its provider's.
 class _OutsideEpisodeDetails extends StatelessWidget {
   final Episode episode;
@@ -249,7 +270,7 @@ class _OutsideEpisodeDetails extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(episode.title, style: theme.textTheme.titleLarge),
+          _EpisodeTitle(episode),
           if (episode.description.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(episode.description, style: muted),
@@ -299,7 +320,7 @@ class _EpisodeDetails extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(episode.title, style: theme.textTheme.titleLarge),
+          _EpisodeTitle(episode),
           if (episode.description.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
