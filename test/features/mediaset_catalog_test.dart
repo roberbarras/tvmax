@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -164,30 +165,43 @@ void main() {
     const program = 'programas-tv/first-dates';
     final (:episodes, :otherSeasons) = MediasetEpisodesRemoteDataSource.parseProgramPage(fixture('program.html'), program);
 
-    test('what plays here goes first, and only the videos of the program', () {
+    test('only the episodes, and of this program', () {
+      expect(fixture('program.html'), contains('Clip'));
       expect(episodes.map((e) => (e.isWatchedOutside, e.needsSubscription, e.drmProtected)), [
-        (false, false, false), // A clip.
-        (true, true, true), // Next week's episode, for subscribers.
-        (true, false, true), // An episode for anyone.
+        (true, true, true), // Next week's, for subscribers.
+        (true, false, true), // One for anyone.
       ]);
     });
 
+    test('the kind of video decides, not how long it is', () {
+      final kinds = {'Full Episode': 80, 'Extra': 300, 'Clip': 2400, 'Promo': 20, 'Trailer': 1200, null: 60};
+      final listed = MediasetEpisodesRemoteDataSource.parseProgramPage(
+        page([
+          for (final MapEntry(key: kind, value: seconds) in kinds.entries)
+            row({'__typename': 'VideoItem', 'guid': 'MD$kind', 'url': '$_site/s/x/t1/v/player/', 'cardTitle': 'Uno',
+              'editorialType': ?kind, 'duration': seconds}),
+        ]),
+        's/x',
+      ).episodes;
+      expect(listed.map((e) => e.id), ['MDFull Episode', 'MDExtra', 'MDnull']);
+    });
+
     test('each video comes with everything the list shows', () {
-      final clip = episodes.first;
-      expect(clip.id, startsWith('MD'));
-      expect(clip.title, isNotEmpty);
-      expect(clip.description, isNotEmpty);
-      expect(clip.duration, endsWith('min'));
-      expect(DateTime.fromMillisecondsSinceEpoch(clip.publishDate!).year, 2026);
-      expect(clip.imageUrl, '$_images/mp/v5/esp/${clip.id}/image_keyframe_poster/640/360');
-      expect(clip.webUrl, allOf(startsWith('$_site/$program/'), endsWith('/player/')));
-      expect(clip.source, ContentSource.mediaset);
+      final e = episodes.last;
+      expect(e.id, startsWith('M'));
+      expect(e.title, isNotEmpty);
+      expect(e.description, isNotEmpty);
+      expect(e.duration, endsWith('min'));
+      expect(DateTime.fromMillisecondsSinceEpoch(e.publishDate!).year, 2026);
+      expect(e.imageUrl, '$_images/mp/v5/esp/${e.id}/image_keyframe_poster/640/360');
+      expect(e.webUrl, allOf(startsWith('$_site/$program/'), endsWith('/player/')));
+      expect(e.source, ContentSource.mediaset);
     });
 
     test('numbers and dates of the description are only text', () {
       final e = MediasetEpisodesRemoteDataSource.parseProgramPage(
-        page([row({'__typename': 'VideoItem', 'guid': 'MD1', 'url': '$_site/s/x/t1/clip/player/', 'cardTitle': 'Cap. 3',
-          'editorialType': 'Clip', 'duration': 45, 'description': 'Tras 20 minutos, el 23/02/1981 cambia todo.'})]),
+        page([row({'__typename': 'VideoItem', 'guid': 'MD1', 'url': '$_site/s/x/t1/v/player/', 'cardTitle': 'Cap. 3',
+          'editorialType': 'Full Episode', 'duration': 45, 'description': 'Tras 20 minutos, el 23/02/1981 cambia todo.'})]),
         's/x',
       ).episodes.single;
       expect((e.title, e.duration, e.publishDate), ('Cap. 3', '45 s', null));
@@ -204,28 +218,53 @@ void main() {
       expect(otherSeasons, ['$_site/$program/temporada-7']);
     });
 
+    /// The page of a season, with these videos. The ones called "C…" are clips.
+    String season(String name, List<String> guids) => page([
+          row({'__typename': 'SeriesItem', 'seasons': [
+            for (final s in ['t4', 't3', 't2', 't1']) {'cardLink': {'value': '$_site/s/x/$s'}},
+          ]}),
+          for (final g in guids)
+            row({'__typename': 'VideoItem', 'guid': g, 'url': '$_site/s/x/$name/v-$g/player/', 'cardTitle': g,
+              'editorialType': g.startsWith('C') ? 'Clip' : 'Full Episode'}),
+        ]);
+
     test('reads a season per page, skipping the ones with nothing new', () async {
-      String season(String name, List<String> guids) => page([
-            row({'__typename': 'SeriesItem', 'seasons': [
-              for (final s in ['t4', 't3', 't2', 't1']) {'cardLink': {'value': '$_site/s/x/$s'}},
-            ]}),
-            for (final g in guids)
-              row({'__typename': 'VideoItem', 'guid': g, 'url': '$_site/s/x/$name/v-$g/player/', 'cardTitle': g}),
-          ]);
       final asked = <String>[];
       final source = MediasetEpisodesRemoteDataSource(client: MockClient((request) async {
         asked.add(request.url.path);
         return utf8Response(switch (request.url.path) {
-          '/s/x/' => season('t4', ['MD4']),
-          '/s/x/t3' => season('t3', []),
-          '/s/x/t2' => season('t4', ['MD4']), // Repeats the videos of another one.
-          _ => season('t1', ['MD1', 'MD4']),
+          '/s/x/' => season('t4', ['M4']),
+          '/s/x/t3' => season('t3', ['C3']),
+          '/s/x/t2' => season('t4', ['M4']), // Repeats the videos of another one.
+          _ => season('t1', ['M1', 'M4']),
         });
       }));
-      expect((await source.getEpisodes('s/x')).map((e) => e.id), ['MD4']);
-      expect((await source.getEpisodes('s/x', page: 1)).map((e) => e.id), ['MD1']);
+      expect((await source.getEpisodes('s/x')).map((e) => e.id), ['M4']);
+      expect((await source.getEpisodes('s/x', page: 1)).map((e) => e.id), ['M1']);
       expect(await source.getEpisodes('s/x', page: 2), isEmpty);
       expect(asked, ['/s/x/', '/s/x/t3', '/s/x/t2', '/s/x/t1']);
+    });
+
+    test('a program that opens in a season with only clips starts with the next one', () async {
+      final asked = <String>[];
+      final source = MediasetEpisodesRemoteDataSource(client: MockClient((request) async {
+        asked.add(request.url.path);
+        return utf8Response(switch (request.url.path) {
+          '/s/x/' => season('t4', ['C4']),
+          '/s/x/t3' => season('t3', ['C3', 'M3']),
+          '/s/x/t2' => season('t2', ['M2']),
+          _ => season('t1', ['C1']),
+        });
+      }));
+      expect((await source.getEpisodes('s/x')).map((e) => e.id), ['M3']);
+      expect(asked, ['/s/x/', '/s/x/t3']);
+      expect((await source.getEpisodes('s/x', page: 1)).map((e) => e.id), ['M2']);
+      expect(await source.getEpisodes('s/x', page: 2), isEmpty);
+    });
+
+    test('a program with nothing but clips is empty', () async {
+      final source = MediasetEpisodesRemoteDataSource(client: MockClient((_) async => utf8Response(season('t4', ['C4']))));
+      expect(await source.getEpisodes('s/x'), isEmpty);
     });
   });
 
@@ -267,9 +306,41 @@ void main() {
       return (source, asked);
     }
 
+    test('each episode is listed where it can be watched', () async {
+      final asked = <String>[];
+      final never = Completer<http.Response>();
+      final source = MediasetEpisodesRemoteDataSource(
+        checksTimeout: const Duration(milliseconds: 300),
+        client: MockClient((request) async {
+          final path = request.url.path;
+          if (path == '/s/x/') {
+            return utf8Response(page([
+              for (final g in ['M1', 'MDsecret', 'MDclear', 'MDgone', 'MDslow'])
+                row({'__typename': 'VideoItem', 'guid': g, 'url': '$_site/s/x/t1/v-$g/player/', 'cardTitle': g,
+                  'editorialType': 'Full Episode'}),
+            ]));
+          }
+          if (path.endsWith('/anonymous/login')) return utf8Response('{"response":{"sid":"s","beToken":"b"}}');
+          if (path.endsWith('/check')) {
+            final id = (jsonDecode(request.body) as Map)['contentId'] as String;
+            asked.add(id);
+            if (id == 'MDslow') return never.future;
+            if (id == 'MDgone') return utf8Response('{"isOk":false,"error":{"code":"PL304"}}');
+            return utf8Response(jsonEncode({'isOk': true, 'response': {'mediaSelector': {'url': 'https://link.test/$id'}}}));
+          }
+          if (path == '/MDsecret') return utf8Response(smil(attributes: ' security="commonEncryption"'));
+          return utf8Response(path == '/MDclear' ? smil() : clear);
+        }),
+      );
+      final episodes = await source.getEpisodes('s/x');
+      expect({for (final e in episodes) e.id: e.isWatchedOutside},
+          {'M1': true, 'MDsecret': true, 'MDclear': false, 'MDgone': false, 'MDslow': false});
+      expect(asked, isNot(contains('M1')));
+    });
+
     http.Response refused(String code) => utf8Response(jsonEncode({'isOk': false, 'error': {'code': code}}));
 
-    test('a clip gives its playlist', () async {
+    test('a video in the clear gives its playlist', () async {
       expect(await services().$1.getStreamingUrl('MD1'), 'https://cdn.test/a/web.m3u8?t=1&u=2');
     });
 

@@ -71,6 +71,20 @@ class EpisodeModel extends Episode {
     );
   }
 
+  /// This video, once its stream turns out to be encrypted.
+  EpisodeModel asDrmProtected() => EpisodeModel(
+        id: id,
+        title: title,
+        description: description,
+        imageUrl: imageUrl,
+        duration: duration,
+        publishDate: publishDate,
+        source: source,
+        drmProtected: true,
+        needsSubscription: needsSubscription,
+        webUrl: webUrl,
+      );
+
   Map<String, dynamic> toJson() {
     return {
       'id': id,

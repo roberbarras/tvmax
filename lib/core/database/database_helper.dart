@@ -8,7 +8,7 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
 
   /// Bump it together with a new step in [onUpgrade].
-  static const schemaVersion = 7;
+  static const schemaVersion = 8;
 
   static Future<Database>? _database;
 
@@ -115,6 +115,12 @@ CREATE TABLE episodes (
       // Where to watch the episodes TVMax can't play.
       await _addColumnIfMissing(db, 'episodes', 'webUrl', 'TEXT');
       await _addColumnIfMissing(db, 'episodes', 'needsSubscription', 'INTEGER');
+    }
+    if (oldVersion < 8) {
+      // Mediaset's clips are no longer listed. All of them start like this, and
+      // nothing of the other providers does; the few episodes that do too are
+      // saved again when their program is opened.
+      await db.delete('episodes', where: "id LIKE 'MD%'");
     }
   }
 

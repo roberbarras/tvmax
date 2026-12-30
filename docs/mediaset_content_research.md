@@ -1,16 +1,23 @@
 # Mediaset a la carta: de dónde sale cada cosa
 
-Investigación del 2026-12-28 y 29 para añadir programas, noticias, series y documentales de Mediaset, que antes solo
+Investigación del 2026-12-28 al 30 para añadir programas, noticias, series y documentales de Mediaset, que antes solo
 aportaba canales en directo. Todo lo que se dice aquí está comprobado desde una conexión doméstica en España.
 
 ## Qué se puede ver en TVMax y qué no
 
-| Vídeos | Cifrado | En TVMax |
+| Vídeos (`editorialType`) | Cifrado | En TVMax |
 |---|---|---|
-| Clips (`editorialType: "Clip"`): noticias, momentos, citas completas de First Dates, mtmad | No, salvo alguno suelto | Se ven y se descargan |
-| Episodios completos (`"Full Episode"`), con identificador `M…` | **Siempre** (Widevine y PlayReady en DASH, FairPlay en HLS) | Se listan y se abren en Mediaset |
-| Subidos por la web (`MD…`) que no son clips: extras y alguna serie corta | Casi siempre | Se comprueba cada uno |
+| Clips y avances (`Clip`, `Promo`, `Trailer`) | No, salvo alguno suelto | **No se listan** |
+| Episodios completos (`Full Episode`) con identificador `M…` | **Siempre** (Widevine y PlayReady en DASH, FairPlay en HLS) | Se listan y se abren en Mediaset |
+| Episodios completos subidos por la web (`MD…`) | Casi siempre | Se comprueba cada uno: se ven aquí o se abren en Mediaset |
+| Extras (`Extra`) | Siempre, en los 48 comprobados | Igual que los anteriores |
 | Con `channelLabels` | — | Piden suscripción: se marcan como premium |
+
+- **Los clips se distinguen por su tipo, no por su duración.** Hay episodios completos de minuto y medio (las series
+  verticales) y clips de 40 minutos. Con un mínimo de 15 minutos se perdían 212 episodios completos en 120 programas.
+- Contado el 2026-12-30 en la primera página de 477 programas: 3.114 clips, 19 avances, 5.667 episodios completos
+  y 50 extras. De los episodios y extras `MD…` sin suscripción, 57 no llevan DRM: las entrevistas de Noticias Cuatro,
+  Divinity Extra, Cada día y dos de Gastro.
 
 - El identificador `MD…` no garantiza nada: hay programas enteros con él, y van cifrados. **Lo que decide es la lista de
   reproducción**, no lo que diga la página.
@@ -48,6 +55,13 @@ Imágenes: el servidor las escala y la firma `?r=` es opcional.
 `/{sección}/{programa}/` trae los `VideoItem` de la temporada que el sitio abre primero, hasta 24 por carrusel, y también
 algunos de otros programas: se filtran por la dirección. En `SeriesItem.seasons` están las direcciones de las demás
 temporadas. Algunas no tienen vídeos y otras repiten los de la anterior.
+
+La temporada que abre primero puede tener solo clips y las demás los episodios (Planeta Calleja, 12 temporadas): entonces
+la lista empieza por la primera que tenga alguno. Siete programas solo tienen clips (Supervivientes, Bailando con las
+estrellas…) y salen vacíos, con un aviso. No se puede saber desde el catálogo.
+
+Antes de dar una página se pregunta por los vídeos `MD…`, para que cada uno salga en su lista. Se espera como mucho
+6 segundos: los que queden sin respuesta van a «Se ven aquí» y se comprueban al aparecer en pantalla.
 
 ## Reproducción
 

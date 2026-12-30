@@ -89,9 +89,10 @@ Para acceder a capítulos completos, contenido Premium o evitar restricciones ge
 *   **Buscador:** Busca en todas las secciones; primero salen los resultados de la que tienes abierta.
 *   **RTVE y Mediaset:** No necesitan cuenta ni cookie. Los episodios que RTVE marca como protegidos (DRM) no se pueden ver ni descargar.
 *   **Programas de Mediaset:** al abrir uno puedes encontrar dos listas:
-    *   **Se ven aquí:** noticias, momentos del programa y otros vídeos sueltos. Se ven y se descargan como los de los demás proveedores.
-    *   **En Mediaset:** los episodios completos. Llevan DRM, así que TVMax no los reproduce: al elegir uno, marcado como «Web», se abre en la web o la app de Mediaset. Los marcados como premium piden una suscripción a Mediaset Infinity.
-    *   Muchas series y programas antiguos solo tienen episodios completos. Los que exigen suscripción de principio a fin no aparecen.
+    *   **Se ven aquí:** los episodios sin DRM, como las entrevistas de Noticias Cuatro. Se ven y se descargan como los de los demás proveedores. Son pocos.
+    *   **En Mediaset:** los episodios con DRM, que son la mayoría. TVMax no los reproduce: al elegir uno, marcado como «Web», se abre en la web o la app de Mediaset. Los marcados como premium piden una suscripción a Mediaset Infinity.
+    *   Si todos son de la segunda clase, verás una sola lista con un aviso.
+    *   Los clips y los avances no aparecen. Algún programa, como Supervivientes, solo tiene clips y sale vacío. Tampoco aparecen los programas que exigen suscripción de principio a fin.
 *   **Directo:** Antena 3 y laSexta; La 1, La 2, Teledeporte, 24h y Clan (RTVE); y Telecinco, Cuatro, Energy, FDF, Divinity, Boing, Be Mad, Infinity Comedia, Infinity Top Series, Infinity En la calle, Infinity Viajes y mtmad 24h (Mediaset). Los directos con DRM no se ofrecen.
     *   Los cuatro canales Infinity emiten series y programas completos las 24 horas, como Aída, Hospital Central, Callejeros o Volando voy.
     *   Cada canal muestra una imagen de lo que está emitiendo. En los de Atresplayer y Mediaset verás también el nombre del programa, a qué hora termina y cuánto lleva emitido.

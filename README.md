@@ -53,7 +53,7 @@ Elige la versión adecuada para tu dispositivo:
 *   **Todo en un mismo sitio**:
     *   Atresplayer, RTVE y Mediaset mezclados en Programas, Noticias, Series y Documentales, con un buscador para todo el catálogo. Cada proveedor se puede activar o desactivar en Ajustes.
     *   El contenido de RTVE y Mediaset no necesita cuenta. El que tiene DRM se muestra como protegido y nunca se reproduce.
-    *   De Mediaset se ven y se descargan los vídeos sin DRM: noticias, momentos de los programas, citas completas de First Dates… Los episodios completos se abren en la web o la app de Mediaset.
+    *   De Mediaset se ven y se descargan los episodios sin DRM. Los demás, que son la mayoría, se abren en la web o la app de Mediaset. Los clips no se muestran.
     *   Directos de Antena 3 y laSexta; La 1, La 2, Teledeporte, 24h y Clan (RTVE); y Telecinco, Cuatro, Energy, FDF, Divinity, Boing, Be Mad, Infinity Comedia, Infinity Top Series, Infinity En la calle, Infinity Viajes y mtmad 24h (Mediaset).
 *   **Se adapta a la pantalla**: móvil (vertical y horizontal), tableta, televisión con mando y escritorio.
 *   **Descargas Fiables**:
