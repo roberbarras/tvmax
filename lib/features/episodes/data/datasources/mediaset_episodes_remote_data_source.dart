@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math';
@@ -17,19 +18,26 @@ typedef MediasetProgramPage = ({List<EpisodeModel> episodes, List<String> otherS
 /// Videos and stream URLs of Mediaset Infinity's programs (no account needed;
 /// see docs/mediaset_content_research.md).
 ///
-/// The clips (news items, moments of a program, complete dates of First Dates)
-/// are served in the clear and play here. The complete episodes are
-/// DRM-protected: DRM is never played or circumvented, so they are listed with
-/// the address where Mediaset offers them. Whatever the site says a video is,
-/// its stream is checked and an encrypted one raises [DrmProtectedException].
+/// Only the episodes are listed: the site also publishes clips and advances of
+/// them, which are left out where they are read. A few episodes are served in
+/// the clear and play here. The rest are DRM-protected: DRM is never played or
+/// circumvented, so they are listed with the address where Mediaset offers
+/// them. Whatever the site says a video is, its stream is checked and an
+/// encrypted one raises [DrmProtectedException].
 class MediasetEpisodesRemoteDataSource implements EpisodesRemoteDataSource {
   final http.Client client;
 
-  MediasetEpisodesRemoteDataSource({required this.client});
+  /// How long a page can wait to know which of its videos play here.
+  final Duration checksTimeout;
+
+  MediasetEpisodesRemoteDataSource({required this.client, this.checksTimeout = const Duration(seconds: 6)});
 
   static const _timeout = Duration(seconds: 20);
   static const _site = AppConstants.mediasetInfinityBaseUrl;
   static const _services = AppConstants.mediasetServicesBaseUrl;
+
+  /// Kinds of video that are not episodes, as the site calls them.
+  static const _notEpisodes = {'Clip', 'Promo', 'Trailer'};
 
   /// Of each program opened, the seasons still to read and the videos already
   /// given.
@@ -46,10 +54,10 @@ class MediasetEpisodesRemoteDataSource implements EpisodesRemoteDataSource {
     if (page == 0) {
       final first = await _programPage('$_site/$formatId/', formatId);
       _opened[formatId] = (seasonsLeft: [...first.otherSeasons], seen: {for (final e in first.episodes) e.id});
-      return first.episodes;
+      if (first.episodes.isNotEmpty) return first.episodes;
     }
     // A page with nothing new would look like the end, and there are seasons
-    // without videos and others with the ones of the season before.
+    // with nothing but clips and others with the videos of the season before.
     if (_opened[formatId] case (:final seasonsLeft, :final seen)) {
       while (seasonsLeft.isNotEmpty) {
         final season = await _programPage(seasonsLeft.removeAt(0), formatId);
@@ -63,22 +71,55 @@ class MediasetEpisodesRemoteDataSource implements EpisodesRemoteDataSource {
   Future<MediasetProgramPage> _programPage(String address, String programId) async {
     final response = await client.get(Uri.parse(address), headers: AppConstants.mediasetHeaders).timeout(_timeout);
     if (response.statusCode != 200) throw ServerException(statusCode: response.statusCode);
-    return _parseInBackground(utf8.decode(response.bodyBytes), programId);
+    final (:episodes, :otherSeasons) = await _parseInBackground(utf8.decode(response.bodyBytes), programId);
+    return (episodes: await _markEncrypted(episodes), otherSeasons: otherSeasons);
+  }
+
+  /// Asks for the videos the page doesn't say enough about, so that each one is
+  /// listed where it can be watched. One without an answer is left as it was:
+  /// it is asked for again when it comes on screen.
+  Future<List<EpisodeModel>> _markEncrypted(List<EpisodeModel> episodes) async {
+    final toAsk = Queue.of([for (final e in episodes) if (!e.isWatchedOutside) e.id]);
+    final encrypted = <String>{};
+    Future<void> ask() async {
+      while (toAsk.isNotEmpty) {
+        final id = toAsk.removeFirst();
+        try {
+          await getStreamingUrl(id);
+        } on DrmProtectedException {
+          encrypted.add(id);
+        } catch (_) {
+          // Says nothing about its encryption.
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 6; i++) ask()]).timeout(checksTimeout, onTimeout: () {
+      toAsk.clear();
+      return const [];
+    });
+    return [for (final e in episodes) encrypted.contains(e.id) ? e.asDrmProtected() : e];
   }
 
   // Over a megabyte of data. Static, so that the closure doesn't drag the client along.
   static Future<MediasetProgramPage> _parseInBackground(String html, String programId) =>
       Isolate.run(() => parseProgramPage(html, programId), debugName: 'mediaset-program');
 
-  /// Reads the page of a program or of one of its seasons. [programId] is its
-  /// 'section/slug': the page also has videos of other programs.
+  /// Reads the page of a program or of one of its seasons, in the order of the
+  /// site. [programId] is its 'section/slug': the page also has videos of other
+  /// programs.
   static MediasetProgramPage parseProgramPage(String html, String programId) {
     final episodes = <String, EpisodeModel>{};
     final seasons = <String>{};
+    // 'section/slug/season/…': the season on this page needn't be read again.
+    final here = <String>{};
     NextData.visitObjects(html, (object) {
       if (object case {'__typename': 'VideoItem', 'guid': final String guid, 'url': final String url}
           when url.startsWith('$_site/$programId/')) {
-        episodes.putIfAbsent(guid, () => _episode(guid, url, object));
+        here.add(Uri.parse(url).pathSegments[2]);
+        if (!_notEpisodes.contains(object['editorialType'])) {
+          episodes.putIfAbsent(guid, () => _episode(guid, url, object));
+        }
       } else if (object case {'__typename': 'SeriesItem', 'seasons': final List<dynamic> found}) {
         for (final season in found) {
           if (season case {'cardLink': {'value': final String address}} when address.startsWith('$_site/$programId/')) {
@@ -88,14 +129,8 @@ class MediasetEpisodesRemoteDataSource implements EpisodesRemoteDataSource {
       }
     });
 
-    // 'section/slug/season/…': the season on this page needn't be read again.
-    final here = {for (final e in episodes.values) Uri.parse(e.webUrl!).pathSegments[2]};
     return (
-      // What plays here goes first, each group in the order of the site.
-      episodes: [
-        ...episodes.values.where((e) => !e.isWatchedOutside),
-        ...episodes.values.where((e) => e.isWatchedOutside),
-      ],
+      episodes: [...episodes.values],
       otherSeasons: [
         for (final address in seasons)
           if (!here.contains(Uri.parse(address).pathSegments.where((s) => s.isNotEmpty).last)) address,
@@ -117,8 +152,8 @@ class MediasetEpisodesRemoteDataSource implements EpisodesRemoteDataSource {
       source: ContentSource.mediaset,
       webUrl: url,
       // Complete episodes are always protected, so there is no need to ask for
-      // each one. "MD" is what the web team uploads: clips and a few short web
-      // series, some of them in the clear.
+      // each one. "MD" is what the web team uploads: extras, interviews and a
+      // few short web series, some of them in the clear.
       drmProtected: item['editorialType'] == 'Full Episode' && !guid.startsWith('MD'),
       // The label of the subscription that includes it.
       needsSubscription: item['channelLabels'] != null,

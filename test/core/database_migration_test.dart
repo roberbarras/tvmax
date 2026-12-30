@@ -85,6 +85,21 @@ void main() {
     await db.close();
   });
 
+  test('v7 -> v8 forgets the clips of Mediaset and nothing else', () async {
+    final db = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
+        options: OpenDatabaseOptions(version: 7, singleInstance: false, onCreate: (db, _) async {
+      await db.execute('CREATE TABLE episodes (id TEXT PRIMARY KEY, title TEXT NOT NULL)');
+      for (final id in ['MD00000021009997', 'M150007200000100', '16381234', '5a6f0c7d986b2834ab7b1f0e']) {
+        await db.insert('episodes', {'id': id, 'title': id});
+      }
+    }));
+
+    await DatabaseHelper.onUpgrade(db, 7, 8);
+
+    expect((await db.query('episodes')).map((e) => e['id']), ['M150007200000100', '16381234', '5a6f0c7d986b2834ab7b1f0e']);
+    await db.close();
+  });
+
   test('a fresh database matches an upgraded one', () async {
     final fresh = await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
         options: OpenDatabaseOptions(version: DatabaseHelper.schemaVersion, onCreate: DatabaseHelper.createDB, singleInstance: false));

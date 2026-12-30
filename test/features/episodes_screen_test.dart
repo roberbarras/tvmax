@@ -38,7 +38,7 @@ Episode video(String id, {bool drm = false, bool premium = false, String? web = 
       webUrl: web == null ? null : '$web$id/player/',
     );
 
-/// Answers with a list per page; the clips called "x…" turn out to be encrypted.
+/// Answers with a list per page; the videos called "x…" turn out to be encrypted.
 class FakeEpisodes implements EpisodesRepository {
   final List<List<Episode>> pages;
   final asked = <String>[];
@@ -166,7 +166,7 @@ void main() {
     await open(tester, FakeEpisodes([[video('e1', drm: true), video('p1', drm: true, premium: true)]]));
     // With nothing else to choose there are no buttons, just the notice.
     expect(find.byType(ChoiceChip), findsNothing);
-    expect(find.textContaining('completos solo se pueden ver en la web'), findsOneWidget);
+    expect(find.textContaining('solo se pueden ver en la web'), findsOneWidget);
 
     await tester.tap(tile('e1'));
     await tester.pumpAndSettle();
@@ -186,7 +186,14 @@ void main() {
     await loadRest(tester);
   });
 
-  testWidgets('a clip that turns out to be encrypted is offered at Mediaset too', (tester) async {
+  testWidgets('a program with nothing but clips says why it is empty', (tester) async {
+    await open(tester, FakeEpisodes([[]]));
+    expect(find.text('No hay episodios disponibles'), findsOneWidget);
+    expect(find.textContaining('solo tenga clips'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a video that turns out to be encrypted is offered at Mediaset too', (tester) async {
     await open(tester, FakeEpisodes([[video('x1'), video('c1')]]));
     await loadRest(tester);
     expect(find.text('Disponible'), findsOneWidget);

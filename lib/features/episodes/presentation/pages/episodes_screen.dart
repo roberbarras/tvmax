@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../../../core/entities/content_source.dart';
 import '../../../../core/presentation/theme/app_theme.dart';
 import '../../../../core/presentation/widgets/source_badge.dart';
 import '../../../../core/presentation/widgets/status_view.dart';
@@ -80,7 +81,13 @@ class _EpisodesScreenState extends State<EpisodesScreen> {
                   ? StatusView(icon: Icons.cloud_off, title: provider.failure!.message, onAction: _load)
                   : provider.isLoading
                       ? const Center(child: Padding(padding: EdgeInsets.all(48), child: CircularProgressIndicator()))
-                      : const StatusView(icon: Icons.video_library_outlined, title: 'No hay episodios disponibles'),
+                      : StatusView(
+                          icon: Icons.video_library_outlined,
+                          title: 'No hay episodios disponibles',
+                          message: _program.source == ContentSource.mediaset
+                              ? 'Puede que Mediaset solo tenga clips de este programa. TVMax no los muestra.'
+                              : null,
+                        ),
             ),
         ],
       ),
@@ -184,7 +191,7 @@ class _WhereToWatch extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Text(
-                'Los episodios completos solo se pueden ver en la web o la app de $provider. Al elegir uno se abre allí.',
+                'Estos episodios solo se pueden ver en la web o la app de $provider. Al elegir uno se abre allí.',
                 style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
             ),
